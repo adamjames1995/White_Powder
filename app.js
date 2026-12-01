@@ -20,7 +20,7 @@ const EXTRA = [];
 const byId = (id) => RESORTS.find((r) => r.id === id) || EXTRA.find((r) => r.id === id);
 const VIEW_KEY = 'wp:view:v1';
 const LEVEL_KEY = 'wp:level:v1';
-const LEVELS = { summit: 'Summit', mid: 'Mid', base: 'Base' };
+const LEVELS = { base: 'Base', mid: 'Mid', summit: 'Summit' }; // low → high, left → right
 const getLevel = () => { const v = localStorage.getItem(LEVEL_KEY); return LEVELS[v] ? v : 'mid'; };
 const levelFt = (r, lvl = getLevel()) => (lvl === 'base' ? r.baseFt : lvl === 'mid' ? midFt(r) : r.summitFt);
 const DONATE_KEY = 'wp:donate-seen:v1';
@@ -521,9 +521,9 @@ function renderHome() {
     </div>
     <div class="toolbar">
       <div class="levelbar mini" role="radiogroup" aria-label="Forecast elevation">
-        <button data-level="summit" class="${lvl === 'summit' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'summit'}">Summit</button>
-        <button data-level="mid" class="${lvl === 'mid' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'mid'}">Mid</button>
         <button data-level="base" class="${lvl === 'base' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'base'}">Base</button>
+        <button data-level="mid" class="${lvl === 'mid' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'mid'}">Mid</button>
+        <button data-level="summit" class="${lvl === 'summit' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'summit'}">Summit</button>
       </div>
       <label class="sortpill" aria-label="Sort mountains">⇅ <span>${SORT_SHORT[sortKey]}</span>
         <select id="sortby">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v}</option>`).join('')}</select>

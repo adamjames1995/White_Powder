@@ -23,14 +23,14 @@ async function verify(q) {
     const d = dates[i], a = obs[d], b = obs[dates[i + 1]], f = day[d];
     if (!f || a.prec == null || b.prec == null) continue;
     rows.push({ d, obsWater: +(Math.max(0, b.prec - a.prec)).toFixed(2), obsDepthGain: a.snwd != null && b.snwd != null ? Math.max(0, b.snwd - a.snwd) : null,
-      fWater1: +f.precipitation_previous_day1.toFixed(2), fWater3: +f.precipitation_previous_day3.toFixed(2), fSnow1: +(f.snowfall_previous_day1 / 2.54 * 2.54).toFixed(1), fSnow3: +f.snowfall_previous_day3.toFixed(1) });
+      fWater1: +f.precipitation_previous_day1.toFixed(2), fWater3: +f.precipitation_previous_day3.toFixed(2), fSnow1: +f.snowfall_previous_day1.toFixed(1), fSnow3: +f.snowfall_previous_day3.toFixed(1) }); // inches (precipitation_unit=inch)
   }
   const sum = (k) => +rows.reduce((s, r) => s + (r[k] || 0), 0).toFixed(2);
   const wet = rows.filter((r) => r.obsWater >= 0.2), dry = rows.filter((r) => r.obsWater < 0.05);
   const hit = (k) => wet.length ? Math.round(100 * wet.filter((r) => r[k] >= 0.1).length / wet.length) : null;
   const falseAlarm = (k) => { const fc = rows.filter((r) => r[k] >= 0.2); return fc.length ? Math.round(100 * fc.filter((r) => r.obsWater < 0.05).length / fc.length) : null; };
   const mae = (k) => rows.length ? +(rows.reduce((s, r) => s + Math.abs(r[k] - r.obsWater), 0) / rows.length).toFixed(2) : null;
-  return { station: triplet, days: rows.length, totals: { obsWater: sum('obsWater'), fWater1: sum('fWater1'), fWater3: sum('fWater3'), obsDepthGain: sum('obsDepthGain'), fSnow1In: +(sum('fSnow1') / 2.54).toFixed(1), fSnow3In: +(sum('fSnow3') / 2.54).toFixed(1) },
+  return { station: triplet, days: rows.length, totals: { obsWater: sum('obsWater'), fWater1: sum('fWater1'), fWater3: sum('fWater3'), obsDepthGain: sum('obsDepthGain'), fSnow1In: sum('fSnow1'), fSnow3In: sum('fSnow3') },
     wetDays: wet.length, dryDays: dry.length, hitRate1: hit('fWater1'), hitRate3: hit('fWater3'), falseAlarm1: falseAlarm('fWater1'), falseAlarm3: falseAlarm('fWater3'), maeWater1: mae('fWater1'), maeWater3: mae('fWater3'), rows };
 }
 

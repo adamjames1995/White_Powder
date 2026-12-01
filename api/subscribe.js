@@ -16,6 +16,12 @@ function cleanResorts(list) {
 }
 
 export default async function handler(req, res) {
+  if (req.method === 'GET' && 'vapid' in (req.query || {})) { // was /api/vapid (merged to stay under Vercel's 12-function limit)
+    const key = process.env.VAPID_PUBLIC_KEY;
+    if (!key) return res.status(500).json({ error: 'VAPID_PUBLIC_KEY not set' });
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.status(200).json({ publicKey: key });
+  }
   if (req.method !== 'POST') return res.status(405).send('POST only');
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
   const { action, subscription, prefs } = body;

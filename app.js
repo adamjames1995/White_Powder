@@ -73,7 +73,7 @@ function powderDay(days, prefs) {
 function loadCached() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-    if (c?.data) state = { data: c.data, fetchedAt: c.fetchedAt, error: null };
+    if (c?.data) state = { data: c.data, fetchedAt: c.fetchedAt, dataAt: c.dataAt || {}, error: null };
   } catch {}
 }
 
@@ -82,14 +82,21 @@ async function refresh(force = false) {
   refreshBtn?.classList.add('spin');
   try {
     stage('requesting forecast');
-    const data = await loadAll(RESORTS, force ? { timeoutMs: 12000 } : {});
+    // Favorites first (what the home list shows); everything else already loaded is kept, not thrown away.
+    loadQ.paused = true;
+    const mine = RESORTS.filter((r) => FAVS.has(r.id));
+    const data = await loadAll(mine.length ? mine : RESORTS.slice(0, 6), force ? { timeoutMs: 12000 } : {});
     stage('drawing');
-    state = { data, fetchedAt: Date.now(), error: null };
-    queueLoad(EXTRA);
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ data, fetchedAt: state.fetchedAt })); } catch {}
+    const now = Date.now(), dataAt = { ...(state.dataAt || {}) };
+    Object.keys(data).forEach((id) => { dataAt[id] = now; });
+    state = { data: { ...(state.data || {}), ...data }, fetchedAt: now, dataAt, error: null };
+    saveForecastCache();
+    loadQ.paused = false;
+    queueLoad(shownList().list); // whatever view is on screen (Epic/Ikon) refreshes next
   } catch (e) {
     stage('failed');
     state.error = e.message || String(e);
+    loadQ.paused = false; queueLoad(shownList().list);
   } finally {
     refreshBtn?.classList.remove('spin');
     safeRender();
@@ -133,23 +140,43 @@ function rerenderHomeSoon() {
     renderHome();
   }, 350);
 }
+// Background loader for mountains beyond your favorites (Epic/Ikon views). Cached forecasts show instantly;
+// anything missing or older than 2 h is refetched, a few mountains per request, nearest-in-list first.
+const STALE_MS = 2 * 3600e3;
 function queueLoad(list) {
-  for (const r of list) if (r && !r.placeholder && !state.data?.[r.id] && (loadQ.fails.get(r.id) || 0) < 4) loadQ.ids.add(r.id);
+  for (const r of list) {
+    if (!r || r.placeholder || (loadQ.fails.get(r.id) || 0) >= 4) continue;
+    const at = state.dataAt?.[r.id] || (state.data?.[r.id] ? state.fetchedAt || 0 : 0);
+    if (!state.data?.[r.id] || Date.now() - at > STALE_MS) loadQ.ids.add(r.id);
+  }
   runQueue();
+}
+function saveForecastCache() {
+  const blob = { data: state.data, fetchedAt: state.fetchedAt || Date.now(), dataAt: state.dataAt || {} };
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(blob)); }
+  catch { // storage full: keep favorites + the most recently loaded mountains
+    const keep = Object.entries(state.dataAt || {}).sort((a, b) => b[1] - a[1]).map(([id]) => id).filter((id) => FAVS.has(id)).concat(Object.keys(state.dataAt || {})).slice(0, 25);
+    const data = {}; for (const id of new Set(keep)) if (state.data[id]) data[id] = state.data[id];
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ...blob, data })); } catch {}
+  }
 }
 async function runQueue() {
   if (loadQ.running) return;
   loadQ.running = true;
   while (loadQ.ids.size) {
-    const rs = [...loadQ.ids].slice(0, 4).map(byId).filter((r) => r && !r.placeholder);
-    [...loadQ.ids].slice(0, 4).forEach((id) => loadQ.ids.delete(id));
-    if (!rs.length) continue;
+    while (loadQ.paused) await sleep(300); // a pull-to-refresh of your favorites goes first
+    // two requests in flight at a time, 6 mountains (18 points) each
+    const batches = [0, 1].map(() => { const b = [...loadQ.ids].slice(0, 6); b.forEach((id) => loadQ.ids.delete(id)); return b.map(byId).filter((r) => r && !r.placeholder); }).filter((b) => b.length);
+    if (!batches.length) continue;
+    const rs = batches.flat();
     try {
-      const d = await loadResorts(rs, { onStage: stage });
+      const d = Object.assign({}, ...(await Promise.all(batches.map((b) => loadResorts(b, { onStage: stage, timeoutMs: 20000 })))));
+      const now = Date.now();
       state.data = { ...(state.data || {}), ...d };
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ data: state.data, fetchedAt: state.fetchedAt || Date.now() })); } catch {}
+      state.dataAt = { ...(state.dataAt || {}) }; Object.keys(d).forEach((id) => { state.dataAt[id] = now; });
+      saveForecastCache();
       rerenderHomeSoon();
-      await sleep(400);
+      await sleep(250);
     } catch (e) {
       let n = 0;
       rs.forEach((r) => { n = (loadQ.fails.get(r.id) || 0) + 1; loadQ.fails.set(r.id, n); if (n < 4) loadQ.ids.add(r.id); });
@@ -165,7 +192,7 @@ async function loadOne(r) {
   try {
     const d = await loadResorts([r], { onStage: stage });
     state.data = { ...(state.data || {}), ...d };
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ data: state.data, fetchedAt: state.fetchedAt || Date.now() })); } catch {}
+    state.dataAt = { ...(state.dataAt || {}), [r.id]: Date.now() }; saveForecastCache();
   } catch (e) { console.warn(e); }
 }
 
@@ -243,12 +270,15 @@ function ensurePass(pass) {
   const todo = CATALOG.filter((c) => c.pass === pass && !onList(c) && !EXTRA.some((x) => x.name === c.name));
   // Show every mountain right away (placeholder until its elevations are measured), then fill in.
   for (const c of todo) {
-    const m = saved[c.name] ? { ...saved[c.name], opening: c.opening, openingEst: c.openingEst } : { id: `x-${slug(c.name)}`, name: c.name, state: c.state, country: c.country, lat: c.lat, lon: c.lon, site: c.site, pass, placeholder: true };
+    const m = saved[c.name] ? { ...saved[c.name], opening: c.opening, openingEst: c.openingEst }
+      : { id: `x-${slug(c.name)}`, name: c.name, state: c.state, country: c.country, lat: c.lat, lon: c.lon, site: c.site, pass,
+          // with published elevations the forecast can load right away; the SNOTEL station is looked up in the background
+          ...(c.baseFt ? { baseFt: c.baseFt, summitFt: c.summitFt, custom: true, needsSnotel: c.country === 'USA' } : { placeholder: true }) };
     m.pass = pass; m.extra = true;
     EXTRA.push(m);
   }
   (async () => {
-    const pending = EXTRA.filter((m) => m.pass === pass && m.placeholder);
+    const pending = EXTRA.filter((m) => m.pass === pass && (m.placeholder || m.needsSnotel));
     const show = () => { if (location.hash.length <= 2 && localStorage.getItem(VIEW_KEY) === pass && !sortActive && !SX.anim) renderHome(); };
     const loadData = async () => queueLoad(EXTRA.filter((m) => m.pass === pass && !m.placeholder));
     await loadData(); // mountains measured on an earlier visit
@@ -258,7 +288,7 @@ function ensurePass(pass) {
         const c = CATALOG.find((x) => x.name === m.name);
         const built = await buildMountain(c, RESORTS).catch(() => null);
         if (!built) return;
-        Object.assign(m, built, { id: m.id, pass, extra: true, placeholder: false, custom: true });
+        Object.assign(m, built, { id: m.id, pass, extra: true, placeholder: false, needsSnotel: false, custom: true });
         saved[m.name] = { ...m };
       }));
       try { localStorage.setItem(PASSMTN_KEY, JSON.stringify(saved)); } catch {}
@@ -739,20 +769,36 @@ function statusLine(r) {
 const modelDepth = new Map();
 const hasStationDepth = (r) => { const o = snotelCache.get(r.id); return !!(o && !o.error && o.depthIn != null); };
 
-async function loadModelDepth(r) {
-  if (modelDepth.has(r.id)) return;
+// Batched: every mountain that needs a model depth within ~250 ms goes in ONE request (was one per mountain).
+const depthQ = { pending: new Map(), timer: 0 };
+function loadModelDepth(r) {
+  if (modelDepth.has(r.id)) return Promise.resolve();
   const key = `wp:depth:v1:${r.lat.toFixed(3)},${r.lon.toFixed(3)},${r.baseFt}`;
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
-    if (saved && Date.now() - saved.at < 3 * 3600e3) { modelDepth.set(r.id, saved.in); return; }
+    if (saved && Date.now() - saved.at < 3 * 3600e3) { modelDepth.set(r.id, saved.in); return Promise.resolve(); }
   } catch {}
-  try {
-    const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${r.lat}&longitude=${r.lon}&elevation=${Math.round(r.baseFt / 3.28084)}&current=snow_depth&timezone=auto`);
-    const m = j.current?.snow_depth; // meters
+  if (depthQ.pending.has(r.id)) return depthQ.pending.get(r.id).p;
+  let done; const p = new Promise((res) => { done = res; });
+  depthQ.pending.set(r.id, { r, key, p, done });
+  clearTimeout(depthQ.timer); depthQ.timer = setTimeout(flushDepth, 250);
+  return p;
+}
+async function flushDepth() {
+  const items = [...depthQ.pending.values()].slice(0, 50);
+  items.forEach((it) => depthQ.pending.delete(it.r.id));
+  if (depthQ.pending.size) depthQ.timer = setTimeout(flushDepth, 250);
+  const q = `latitude=${items.map((x) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map((x) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map((x) => Math.round(x.r.baseFt / 3.28084)).join(',')}&current=snow_depth&timezone=auto`;
+  let arr = null;
+  try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; }
+  catch { try { const j = await getJSON(`/api/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; } catch {} }
+  items.forEach((it, i) => {
+    const m = arr?.[i]?.current?.snow_depth; // meters
     const inches = Number.isFinite(m) ? Math.round(m * 39.3701) : null;
-    modelDepth.set(r.id, inches);
-    try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), in: inches })); } catch {}
-  } catch { modelDepth.set(r.id, null); }
+    modelDepth.set(it.r.id, inches);
+    if (arr) try { localStorage.setItem(it.key, JSON.stringify({ at: Date.now(), in: inches })); } catch {}
+    it.done();
+  });
 }
 
 const WX_ICON = { light: '🌨️', mod: '🌨️', heavy: '🌨️', blizzard: '🌬️', mix: '🌧️' };
@@ -1740,9 +1786,9 @@ function pickNearby(lat, lon, stateName) {
 async function buildMountain(c, list) {
   const def = DEFAULT_RESORTS.find((d) => d.id === c.id);
   if (def) return { ...def };
-  let elev;
+  let elev = c.baseFt && c.summitFt ? { baseFt: c.baseFt, summitFt: c.summitFt } : null; // published numbers when we have them
   const within = (p, ms, fb) => Promise.race([p, new Promise((res) => setTimeout(() => res(fb), ms))]);
-  try { elev = await within(measureElevations(c.lat, c.lon), 12000, null); } catch { elev = null; }
+  if (!elev) try { elev = await within(measureElevations(c.lat, c.lon), 12000, null); } catch { elev = null; }
   if (!elev) elev = { baseFt: 5000, summitFt: 7000 };
   const snotel = c.country === 'USA' ? await within(nearestSnotel(c.lat, c.lon), 8000, null) : null;
   return {
@@ -3147,7 +3193,7 @@ async function renderSettings() {
     try {
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') throw new Error('Notifications were not allowed.');
-      const { publicKey } = await getJSON('/api/vapid');
+      const { publicKey } = await getJSON('/api/subscribe?vapid=1');
       const reg = await navigator.serviceWorker.ready;
       const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(publicKey) });
       await postSub({ action: 'save', subscription: s.toJSON(), prefs: readPrefs() });

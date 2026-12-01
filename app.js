@@ -122,6 +122,23 @@ const loadQ = { ids: new Set(), running: false, fails: new Map() };
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // Haptic tick. Android: Vibration API. iPhone (iOS 18+): Safari has no vibrate(), but toggling a native
 // <input switch> plays the system haptic — so we click a hidden one. iOS only allows it during a touch.
+// iOS 26.5+ only plays the switch tick for a real tap ON a switch, so taps get one: every element in
+// HAPTIC_SEL carries an invisible native switch on top. (Drags and pulls can't tick on iPhone — no API.)
+const HAPTIC_SEL = '[data-level], [data-view], [data-star], .tabbar a, .ft-goals [data-g], .av-tabs button, .seg-ctl button, #add-btn, .addbtn';
+function hapticize(root = document) {
+  root.querySelectorAll?.(HAPTIC_SEL).forEach((el) => {
+    if (el.querySelector(':scope > input.hap')) return;
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    el.insertAdjacentHTML('beforeend', '<input type="checkbox" switch class="hap" tabindex="-1" aria-hidden="true">');
+  });
+}
+// A tap on the switch inside a link doesn't follow the link by itself, so do it here.
+document.addEventListener('click', (e) => {
+  if (!e.target.classList?.contains('hap')) return;
+  const a = e.target.parentElement?.matches('a[href]') ? e.target.parentElement : null;
+  if (a) { a.target === '_blank' ? window.open(a.href, '_blank', 'noopener') : (location.href = a.href); }
+}, true);
+new MutationObserver(() => { clearTimeout(hapticize.t); hapticize.t = setTimeout(() => hapticize(), 60); }).observe(document.documentElement, { childList: true, subtree: true });
 const haptic = (ms = 10) => {
   try {
     if (navigator.vibrate && navigator.vibrate(ms)) return;
@@ -584,9 +601,19 @@ function renderHome() {
     localStorage.setItem(VIEW_KEY, v); renderHome(); window.scrollTo(0, 0);
   });
   bind('[data-level]', 'click', (e) => { localStorage.setItem(LEVEL_KEY, e.currentTarget.dataset.level); renderHome(); });
-  if (sortKey === 'order') sortable(app, '.swc[data-id]', { longPress: 450, onDrop: applyOrder });
+  // Press-and-hold any favorite to drag it. Works whatever the sort: dropping switches the list to "My order"
+  // (previously drag only worked in My order and silently snapped back otherwise).
+  sortable(app, '.swc[data-id]', {
+    longPress: 420,
+    canStart: () => (localStorage.getItem(VIEW_KEY) || 'fav') === 'fav',
+    onDrop: (ids) => {
+      applyOrder(ids);
+      if (getSort() !== 'order') { localStorage.setItem(SORT_KEY, 'order'); miniToast('Sorted by My order'); }
+      renderHome();
+    },
+  });
   bind('[data-star]', 'click', (e) => {
-    const b = e.currentTarget; e.preventDefault(); e.stopPropagation();
+    const b = e.currentTarget; if (!e.target.classList.contains('hap')) e.preventDefault(); e.stopPropagation(); // let the haptic switch toggle
     if (!adoptExtra(b.dataset.star)) toggleFav(b.dataset.star);
     renderHome();
   });
@@ -1546,7 +1573,7 @@ function applyOrder(ids) {
 let sortActive = false;
 // Press-and-hold (or grab a handle) to drag. The dragged item follows the finger; the others slide
 // out of the way with a transition; on release it glides into its slot and only then is the DOM reordered.
-function sortable(list, itemSel, { handle, longPress = 0, onDrop }) {
+function sortable(list, itemSel, { handle, longPress = 0, onDrop, canStart }) {
   if (!list || list.dataset.sortable) return;
   list.dataset.sortable = '1';
   let item = null, timer = null, startX = 0, startY = 0, lastY = 0, raf = 0;
@@ -1631,21 +1658,30 @@ function sortable(list, itemSel, { handle, longPress = 0, onDrop }) {
     }
     item = null; snap = was ? snap : null;
   };
-  list.addEventListener('pointerdown', (e) => {
-    if (sortActive) return;
-    const it = e.target.closest(itemSel);
-    if (!it || !list.contains(it) || (handle && !e.target.closest(handle))) return;
-    item = it; startX = e.clientX; startY = lastY = e.clientY;
+  // Touch uses touch events (on iPhone, pointer events get cancelled by Safari's own long-press/scroll
+  // handling mid-gesture); mouse/pen use pointer events.
+  const start = (x, y, target) => {
+    if (sortActive || (canStart && !canStart())) return false;
+    const it = target.closest?.(itemSel);
+    if (!it || !list.contains(it) || (handle && !target.closest(handle))) return false;
+    item = it; startX = x; startY = lastY = y;
     if (longPress) timer = setTimeout(() => { timer = null; begin(); }, longPress);
-    else { e.preventDefault(); begin(); }
-  });
-  window.addEventListener('pointermove', (e) => {
+    else begin();
+    return true;
+  };
+  const move = (x, y) => {
     if (!item) return;
-    if (timer) { if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) { clearTimeout(timer); timer = null; item = null; } return; }
-    lastY = e.clientY;
-  });
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', () => { if (!sortActive) { clearTimeout(timer); timer = null; item = null; } else end(); });
+    if (timer) { if (Math.hypot(x - startX, y - startY) > 10) { clearTimeout(timer); timer = null; item = null; } return; }
+    lastY = y;
+  };
+  list.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') return; if (start(e.clientX, e.clientY, e.target) && !longPress) e.preventDefault(); });
+  window.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') move(e.clientX, e.clientY); });
+  window.addEventListener('pointerup', (e) => { if (e.pointerType !== 'touch') end(); });
+  window.addEventListener('pointercancel', (e) => { if (e.pointerType !== 'touch') { if (!sortActive) { clearTimeout(timer); timer = null; item = null; } else end(); } });
+  list.addEventListener('touchstart', (e) => { if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY, e.target); else { clearTimeout(timer); timer = null; item = null; } }, { passive: true });
+  window.addEventListener('touchmove', (e) => { if (e.touches[0]) move(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+  window.addEventListener('touchend', end);
+  window.addEventListener('touchcancel', () => { if (!sortActive) { clearTimeout(timer); timer = null; item = null; } else end(); });
   list.addEventListener('contextmenu', (e) => { if (sortActive || timer) e.preventDefault(); });
   list.addEventListener('dragstart', (e) => { if (e.target.closest?.(itemSel) || e.target.parentElement?.closest(itemSel)) e.preventDefault(); });
 }
@@ -3397,7 +3433,7 @@ function miniToast(text) {
   let wasReady = false;
   document.body.appendChild(ind);
   const TRIGGER = 70;
-  let y0 = null, x0 = 0, pull = 0, busy = false;
+  let y0 = null, x0 = 0, pull = 0, busy = false, tStart = 0;
   const blocked = (t) => sortActive || busy || document.querySelector('.tour, .modal') || (t instanceof Element && t.closest('.modal, .cam-frame, .leaflet-container, .maplibregl-canvas, .av3d'));
   const appEl = document.getElementById('app');
   const GAP = 56; // the spinner's own slot above the content while loading
@@ -3418,11 +3454,13 @@ function miniToast(text) {
     ind.style.opacity = String(Math.min(1, d / (TRIGGER * 0.5)));
   };
   document.addEventListener('touchstart', (e) => {
-    y0 = window.scrollY <= 0 && e.touches.length === 1 && !blocked(e.target) ? e.touches[0].clientY : null; x0 = e.touches[0]?.clientX || 0; pull = 0;
+    y0 = window.scrollY <= 0 && e.touches.length === 1 && !blocked(e.target) ? e.touches[0].clientY : null; x0 = e.touches[0]?.clientX || 0; pull = 0; tStart = Date.now();
   }, { passive: true });
   document.addEventListener('touchmove', (e) => {
     if (y0 == null) return;
     if (window.scrollY > 0) { y0 = null; show(0); return; }
+    // a press-and-hold is a card drag, not a pull
+    if (sortActive || (pull < 4 && Date.now() - tStart > 350)) { y0 = null; pull = 0; show(0); return; }
     const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
     if (pull < 8 && Math.abs(dx) > Math.abs(dy)) { y0 = null; show(0); return; } // sideways swipe on a snow strip: not a pull
     pull = Math.max(0, dy * 0.5);

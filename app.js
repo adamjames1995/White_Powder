@@ -591,7 +591,7 @@ function renderHome() {
 
 /** What's falling right now, and how hard (inches of snow per hour; blizzard = heavy snow + strong gusts). */
 // Current temperature at base / mid / summit (from each elevation's forecast for this hour).
-const LEVEL_ORDER = ['base', 'mid', 'summit'];
+const LEVEL_ORDER = ['summit', 'mid', 'base']; // top of the mountain first
 function tempTrio(r, { big = false } = {}) {
   const d = state.data?.[r.id]; if (!d) return '';
   const t = LEVEL_ORDER.map((k) => d[k]?.current?.tempF);

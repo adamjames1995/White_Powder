@@ -500,7 +500,7 @@ function renderHome() {
             <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : ''}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
           </div>
-          <div class="rc-side">${star}${pd ? `<span class="powmini" title="Powder alert: ${inch(pd.snow)} ${dow(pd.date)}">❄${inch(pd.snow)}<b>${dow(pd.date)}</b></span>` : ''}</div>
+          <div class="rc-side">${star}${tempTrio(r)}${pd ? `<span class="powmini" title="Powder alert: ${inch(pd.snow)} ${dow(pd.date)}">❄${inch(pd.snow)}<b>${dow(pd.date)}</b></span>` : ''}</div>
         </div>
         <div class="scroller compact" data-strip="${r.id}"></div>
       </a></div>`;
@@ -590,6 +590,17 @@ function renderHome() {
 }
 
 /** What's falling right now, and how hard (inches of snow per hour; blizzard = heavy snow + strong gusts). */
+// Current temperature at base / mid / summit (from each elevation's forecast for this hour).
+const LEVEL_ORDER = ['base', 'mid', 'summit'];
+function tempTrio(r, { big = false } = {}) {
+  const d = state.data?.[r.id]; if (!d) return '';
+  const t = LEVEL_ORDER.map((k) => d[k]?.current?.tempF);
+  if (t.every((v) => v == null)) return '';
+  const lvl = getLevel(), ftOf = { base: r.baseFt, summit: r.summitFt, mid: Math.round((r.baseFt + r.summitFt) / 2) };
+  const cls = (v) => (v == null ? '' : v <= 15 ? 'cold' : v <= 32 ? 'frz' : v <= 40 ? 'cool' : 'warm');
+  return `<div class="ttrio${big ? ' big' : ''}" title="Temperature now">${LEVEL_ORDER.map((k, i) => `<span class="tt ${k === lvl ? 'on' : ''}"><i>${big ? LEVELS[k] : LEVELS[k][0]}</i><b class="${cls(t[i])}">${t[i] == null ? '–' : `${Math.round(t[i])}°`}</b>${big ? `<small>${Number(ftOf[k] || 0).toLocaleString()}′</small>` : ''}</span>`).join('')}</div>`;
+}
+
 function weatherNow(s) {
   const c = s.current || {};
   const snow = c.snowNowIn || 0, liq = c.nowPrecip?.liquidIn || 0, rain = c.nowPrecip?.rainShare || 0;
@@ -887,8 +898,8 @@ function renderResort(r) {
     <section id="sec-weather" class="dsec">
       <div class="dsec-h"><h2>Weather</h2></div>
       <div class="card flat">
+        <div class="dsub">Temperature now</div>${tempTrio(r, { big: true })}
         <div class="tiles">
-          <div class="tile"><div class="k">Summit</div><div class="v">${deg(s.current?.tempF)}F</div><div class="s">Base ${deg(b.current?.tempF)}F</div></div>
           <div class="tile"><div class="k">Summit wind</div><div class="v">${mph(s.current?.windMph)} <span class="small">mph</span></div><div class="s">Gusts ${mph(s.current?.gustMph)} mph</div></div>
           <div class="tile"><div class="k">Snow level</div><div class="v">${ft(s.current?.snowLevelFt)}</div><div class="s">${snowLevelNote(s.current?.snowLevelFt, r)}</div></div>
           <div class="tile"><div class="k">Next 24 h · summit</div><div class="v">${inch(s.current?.next24In)}</div><div class="s">Base ${inch(b.current?.next24In)}</div></div>

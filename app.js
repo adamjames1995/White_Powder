@@ -766,12 +766,12 @@ function statusInfo(r) {
   if (st && !st.error && st.found !== false && st.total > 0) {
     const why = (st.reasons || []).map((x) => `${x.text}${x.n > 1 ? ` ×${x.n}` : ''}`).join(', ');
     if (st.open > 0) {
-      return { cls: 'open', text: `Open · ${st.open}/${st.total} lifts`, note: st.hold ? `${st.hold} on hold${why ? ` (${why})` : ''}` : `until ${fmtHM(h.close)}`, pctOf: [st.open, st.total] };
+      return { cls: 'open', text: `Open · ${st.open}/${st.total} lifts`, note: `Today ${fmtHM(h.open)}–${fmtHM(h.close)}${st.hold ? ` · ${st.hold} on hold${why ? ` (${why})` : ''}` : ''}`, pctOf: [st.open, st.total] };
     }
-    if (st.hold > 0) return { cls: 'hold', text: `On hold · ${st.hold} lift${st.hold > 1 ? 's' : ''} paused`, note: why || 'Usually wind or weather — check the resort' };
+    if (st.hold > 0) return { cls: 'hold', text: `On hold · ${st.hold} lift${st.hold > 1 ? 's' : ''} paused`, note: `${why || 'Usually wind or weather'} · Today ${fmtHM(h.open)}–${fmtHM(h.close)}` };
     if (future) return { cls: 'closed', text: `Closed · Opens ${when}`, note: opensNote };
     // Season's open but lifts aren't spinning right now (night, before opening bell): show the latest count.
-    const next = nowMin < h.open ? `Opens ${fmtHM(h.open)}` : `Opens ${fmtHM(h.open)} tomorrow`;
+    const next = nowMin < h.open ? `Today ${fmtHM(h.open)}–${fmtHM(h.close)}` : nowMin < h.close ? `Today ${fmtHM(h.open)}–${fmtHM(h.close)}` : `Tomorrow ${fmtHM(h.open)}–${fmtHM(h.close)}`;
     if (last) return { cls: 'open', text: `${last.open}/${last.total} lifts`, note: `${next} · as of ${whenShort(last.at)}`, pctOf: [last.open, last.total], idle: true };
     if (st.scheduled > 0) return { cls: 'sched', text: `${next} · ${st.scheduled} lifts scheduled`, note: hrs };
     return { cls: 'closed', text: nowMin >= h.open && nowMin < h.close ? 'Lifts closed now' : next, note: why || `season opened ${fmtDate(opening)} · ${hrs}` };

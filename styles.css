@@ -1081,12 +1081,12 @@ html[data-holiday="groundhog"], html[data-holiday="mardigras"], html[data-holida
 .logo-hol.d3 { right: -12px; bottom: -6px; font-size: 13px; --r: -6deg; animation-delay: -2s; }
 @keyframes logosway { 0%, 100% { transform: rotate(var(--r)) translateY(0); } 50% { transform: rotate(calc(var(--r) * -0.4)) translateY(-1.5px); } }
 @media (prefers-reduced-motion: reduce) { .logo-hol { animation: none; transform: rotate(var(--r)); } }
-/* Christmas: soft white string lights draped across the top of the logo */
+/* Christmas: soft multicolor string lights draped across the top of the logo */
 .logo-lights { position: absolute; left: -4px; right: -4px; top: -7px; height: 10px; pointer-events: none; }
 .logo-lights svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .logo-lights path { fill: none; stroke: #3d4a40; stroke-width: 1; opacity: .8; }
 .logo-lights i { position: absolute; width: 3px; height: 4px; margin: 0 0 0 -1.5px; border-radius: 50% 50% 45% 45%;
-  background: #fffaf0; box-shadow: 0 0 3px 1px rgba(255, 246, 220, .75), 0 0 7px 2px rgba(255, 246, 220, .25);
+  --c: 255, 250, 240; background: rgb(var(--c)); box-shadow: 0 0 3px 1px rgba(var(--c), .7), 0 0 7px 2px rgba(var(--c), .22);
   animation: lighttwinkle ease-in-out infinite; opacity: .85; }
 /* mostly steady, with an occasional soft dim-and-return — each bulb on its own slow cycle */
 @keyframes lighttwinkle { 0%, 72%, 100% { opacity: .85; } 82% { opacity: .62; } 91% { opacity: .95; } }

@@ -2053,6 +2053,7 @@ function logoDecor() {
   brand.title = `${h.name}!`;
 }
 // A string of soft white twinkle lights draped along the top of the logo during the Christmas window.
+const LIGHT_COLORS = ['255, 92, 92', '255, 196, 87', '88, 214, 141', '96, 165, 250', '255, 250, 240']; // red, amber, green, blue, warm white
 function logoLights() {
   const brand = document.querySelector('.topbar .brand'); if (!brand) return;
   brand.querySelector('.logo-lights')?.remove();
@@ -2062,7 +2063,7 @@ function logoLights() {
   const bulbs = [];
   for (let i = 0; i < N; i++) for (const t of [0.25, 0.5, 0.75]) {
     const x = (i + t) * 100 / N, y = DIP * (1 - (2 * t - 1) ** 2);
-    bulbs.push(`<i style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}px;animation-delay:-${(Math.random() * 9).toFixed(2)}s;animation-duration:${(5 + Math.random() * 4).toFixed(2)}s"></i>`);
+    bulbs.push(`<i style="--c:${LIGHT_COLORS[bulbs.length % LIGHT_COLORS.length]};left:${x.toFixed(1)}%;top:${y.toFixed(1)}px;animation-delay:-${(Math.random() * 9).toFixed(2)}s;animation-duration:${(5 + Math.random() * 4).toFixed(2)}s"></i>`);
   }
   brand.insertAdjacentHTML('beforeend', `<span class="logo-lights" aria-hidden="true"><svg viewBox="0 0 100 ${DIP * 2}" preserveAspectRatio="none"><path d="M0 0 ${wire}" vector-effect="non-scaling-stroke"/></svg>${bulbs.join('')}</span>`);
 }
@@ -2075,7 +2076,7 @@ function holidayBanner() {
 function holidayDecor() {
   const h = holToday();
   document.documentElement.dataset.holiday = h ? h.key : '';
-  if (!h || sessionStorage.getItem('wp:holfx') === h.key) return;
+  if (!h || h.key === 'christmas' || sessionStorage.getItem('wp:holfx') === h.key) return; // Christmas gets the logo lights instead of falling icons
   try { sessionStorage.setItem('wp:holfx', h.key); } catch {}
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const box = document.createElement('div'); box.className = 'hol-fx'; box.setAttribute('aria-hidden', 'true');

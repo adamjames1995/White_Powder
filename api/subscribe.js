@@ -16,6 +16,10 @@ function cleanResorts(list) {
 }
 
 export default async function handler(req, res) {
+  if (req.method === 'GET' && 'config' in (req.query || {})) { // public client config (Supabase URL + anon key are meant to be public)
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({ supabaseUrl: process.env.SUPABASE_URL || null, supabaseAnonKey: process.env.SUPABASE_ANON_KEY || null });
+  }
   if (req.method === 'GET' && 'vapid' in (req.query || {})) { // was /api/vapid (merged to stay under Vercel's 12-function limit)
     const key = process.env.VAPID_PUBLIC_KEY;
     if (!key) return res.status(500).json({ error: 'VAPID_PUBLIC_KEY not set' });

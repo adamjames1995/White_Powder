@@ -1,5 +1,6 @@
 import { loadSkiArea, dist } from '/lib/skiarea.js';
 import { DayTracker } from '/lib/track.js';
+import * as acct from '/lib/account.js';
 import { AV, ACC, HOLIDAY_ACC, holidaysOn, accLabel, DEFAULT_AV, randomAvatar, encodeAv, decodeAv, normAv, palette3d, avatarSvg, avTitle, avMove, avGnar, avRide } from '/lib/avatar.js';
 import { plan, feedFor, LEVELS as AI_LEVELS, SNOW } from '/lib/plan.js';
 import { stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
@@ -517,6 +518,7 @@ function driveChip(r) {
 
 function renderHome() {
   if (sortActive) return; // don't redraw under a card that's being dragged
+  if ((location.hash || '#/').split('/')[1]) return; // background updates must not paint home over another page
   if (!state.data) {
     app.innerHTML = state.error
       ? `<div class="pad"><p class="err">Couldn't load the forecast.</p><p class="small muted">${esc(state.error)}</p><button class="btn" onclick="location.reload()">Try again</button></div>`
@@ -1878,7 +1880,9 @@ function startChoice() {
     <p>Start with the resorts closest to you, or pick your favorites.</p>
     <button class="btn primary block ob-big" id="ob-near">📍 Closest to me</button>
     <button class="btn block ob-big" id="ob-pick">⭐ Pick my favorites</button>
-    <button class="btn block ob-skipline" id="ob-skip">Skip — start with the West Coast five</button>`);
+    <button class="btn block ob-skipline" id="ob-skip">Skip — start with the West Coast five</button>
+    <button class="linkbtn" id="ob-signin" style="margin-top:8px">Already have an account? Sign in</button>`);
+  el.querySelector('#ob-signin').onclick = () => { el.remove(); openAuth(() => { try { localStorage.setItem(ONBOARD_KEY, '1'); } catch {} }); };
   el.querySelector('#ob-near').onclick = () => { el.remove(); startNearby(); };
   el.querySelector('#ob-pick').onclick = () => { el.remove(); startPicker(); };
   el.querySelector('#ob-skip').onclick = () => { el.remove(); showTutorial(); };
@@ -3134,8 +3138,9 @@ function urlB64ToUint8Array(b64) {
 
 async function currentSub() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
-  const reg = await navigator.serviceWorker.ready;
-  return reg.pushManager.getSubscription();
+  // never let Settings hang waiting for a service worker that isn't there
+  const reg = await Promise.race([navigator.serviceWorker.ready, sleep(1500).then(() => null)]);
+  return reg ? reg.pushManager.getSubscription() : null;
 }
 
 /** Keep the server's alert list in step with this device's mountains (if alerts are on). */
@@ -3154,6 +3159,86 @@ async function postSub(body) {
   return r.json();
 }
 
+// ---------- account (optional): sign in to keep settings in sync across devices ----------
+function accountCard() {
+  const u = acct.currentUser(), at = acct.lastSynced();
+  if (u) return `<h3>Account</h3><div class="card pad acct-card"><div><b>${esc(u.email || 'Signed in')}</b>
+    <span class="small muted">Settings sync automatically${at ? ` · last synced ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</span></div>
+    <div class="acct-btns"><button class="btn sm" id="acct-sync">Sync now</button><button class="btn sm" id="acct-out">Sign out</button></div></div>`;
+  return `<h3>Account</h3><div class="card pad acct-card"><div><b>Save your setup</b><span class="small muted">Optional. Sign in to keep your mountains, order, rider, vehicle and settings on every device.</span></div>
+    <button class="btn primary" id="acct-in">Sign in or create account</button></div>`;
+}
+function bindAccountCard(rerender) {
+  document.getElementById('acct-in')?.addEventListener('click', () => openAuth(rerender));
+  document.getElementById('acct-out')?.addEventListener('click', async () => { if (!confirm('Sign out? Your settings stay on this device.')) return; await acct.signOut(); rerender(); });
+  document.getElementById('acct-sync')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try { const r = await acct.pullSettings(); if (r === 'applied') return location.reload(); await acct.pushSettings(); miniToast('Synced'); } catch (err) { miniToast(`Couldn't sync: ${err.message}`); }
+    rerender();
+  });
+}
+function openAuth(onDone, mode = 'in') {
+  const m = modal(`<div class="auth">
+    <div class="cam-h"><b id="au-t"></b><button class="circ sm" id="au-x" aria-label="Close">✕</button></div>
+    <p class="small muted" id="au-sub"></p>
+    <input id="au-email" type="email" autocomplete="email" inputmode="email" placeholder="Email" />
+    <input id="au-pw" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" />
+    <p class="small au-err" id="au-err"></p>
+    <button class="btn primary block" id="au-go"></button>
+    <div class="au-links"><button class="linkbtn" id="au-switch"></button><button class="linkbtn" id="au-forgot">Forgot password?</button></div></div>`);
+  const $ = (id) => m.querySelector(id);
+  const draw = () => {
+    $('#au-t').textContent = mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Reset password';
+    $('#au-sub').textContent = mode === 'reset' ? 'We\'ll email you a link to set a new password.' : 'Your settings sync to every device you sign in on.';
+    $('#au-pw').style.display = mode === 'reset' ? 'none' : '';
+    $('#au-pw').autocomplete = mode === 'up' ? 'new-password' : 'current-password';
+    $('#au-go').textContent = mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Send reset link';
+    $('#au-switch').textContent = mode === 'in' ? 'New here? Create an account' : 'Have an account? Sign in';
+    $('#au-forgot').style.display = mode === 'in' ? '' : 'none';
+    $('#au-err').textContent = '';
+  };
+  $('#au-x').onclick = () => m.remove();
+  $('#au-switch').onclick = () => { mode = mode === 'in' ? 'up' : 'in'; draw(); };
+  $('#au-forgot').onclick = () => { mode = 'reset'; draw(); };
+  $('#au-go').onclick = async () => {
+    const email = $('#au-email').value.trim(), pw = $('#au-pw').value, btn = $('#au-go');
+    if (!/^\S+@\S+\.\S+$/.test(email)) { $('#au-err').textContent = 'Enter your email.'; return; }
+    if (mode !== 'reset' && pw.length < 8) { $('#au-err').textContent = 'Password needs at least 8 characters.'; return; }
+    btn.disabled = true; $('#au-err').textContent = '';
+    try {
+      if (mode === 'reset') { await acct.sendReset(email); $('#au-sub').textContent = `Sent — check ${email} for the reset link.`; btn.disabled = false; return; }
+      if (mode === 'up') {
+        const r = await acct.signUp(email, pw);
+        if (r === 'confirm-email') { $('#au-sub').textContent = `Almost done — tap the confirmation link we sent to ${email}, then sign in here.`; mode = 'in'; draw(); $('#au-sub').textContent = `Tap the link we sent to ${email}, then sign in.`; btn.disabled = false; return; }
+      } else await acct.signIn(email, pw);
+      await afterSignIn();
+      m.remove(); onDone?.();
+    } catch (e) { $('#au-err').textContent = e.message; btn.disabled = false; }
+  };
+  draw();
+}
+// First sign-in on a device: if the account already has settings, use them; otherwise upload this device's.
+async function afterSignIn() {
+  const r = await acct.pullSettings().catch(() => 'error');
+  if (r === 'applied') { miniToast('Loaded your saved setup'); setTimeout(() => location.reload(), 600); return; }
+  if (r === 'empty' || r === 'current') await acct.pushSettings().catch(() => {});
+  miniToast('Signed in — your settings will sync');
+}
+async function accountBoot() {
+  const kind = acct.consumeAuthRedirect();
+  acct.watchSettings(() => { const c = document.getElementById('set-acct'); if (c) { c.innerHTML = accountCard(); bindAccountCard(() => renderSettings()); } });
+  if (kind === 'recovery') {
+    const m = modal(`<div class="auth"><div class="cam-h"><b>Set a new password</b></div><input id="np" type="password" autocomplete="new-password" placeholder="New password (8+ characters)"/><p class="small au-err" id="np-err"></p><button class="btn primary block" id="np-go">Save password</button></div>`);
+    m.querySelector('#np-go').onclick = async () => {
+      const pw = m.querySelector('#np').value; if (pw.length < 8) { m.querySelector('#np-err').textContent = 'At least 8 characters.'; return; }
+      try { await acct.setNewPassword(pw); m.remove(); await afterSignIn(); } catch (e) { m.querySelector('#np-err').textContent = e.message; }
+    };
+    return;
+  }
+  if (kind) { await afterSignIn(); return; } // email confirmed → signed in
+  if (acct.currentUser()) { const r = await acct.pullSettings().catch(() => null); if (r === 'applied') location.reload(); }
+}
+
 async function renderSettings() {
   const prefs = getPrefs();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -3164,6 +3249,7 @@ async function renderSettings() {
   app.innerHTML = `
     <a class="back" href="#/">‹ Back</a>
     <h1 class="title">Settings</h1>
+    <section class="section stack" id="set-acct">${accountCard()}</section>
     <section class="section stack">
       <h3>Your rider</h3>
       <div class="card pad set-rider">${myAv() ? riderCard(myAv(), aiMe().name) : '<p class="small muted" style="margin:0">No rider yet. Build one and your ski squad will see it on the map.</p>'}
@@ -3222,6 +3308,7 @@ async function renderSettings() {
     window.wpTheme?.(); renderSettings();
   }));
   document.getElementById('set-av')?.addEventListener('click', () => openAvatarBuilder(() => renderSettings()));
+  bindAccountCard(() => renderSettings());
   document.getElementById('cam-auto')?.addEventListener('change', (e) => { try { localStorage.setItem(CAM_AUTO_KEY, e.target.checked ? '1' : '0'); } catch {} msg(e.target.checked ? 'Cams will auto-play.' : 'Cams will wait for a tap.'); });
 
   document.getElementById('enable')?.addEventListener('click', async (e) => {
@@ -3525,3 +3612,4 @@ refresh();
 setTimeout(() => (localStorage.getItem(ONBOARD_KEY) ? maybeShowDonate() : maybeShowDonate(() => startOnboarding())), 700);
 setTimeout(() => { if (!document.querySelector('.modal')) holidayPromo(); }, 2600);
 holidayDecor();
+accountBoot();

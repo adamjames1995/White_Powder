@@ -1129,3 +1129,10 @@ html[data-theme="light"] .ttrio b.cold { color: #1d6fb8; } html[data-theme="ligh
 .dsub { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin: 2px 0 6px; }
 /* invisible native switch over tappable controls = real iPhone haptic tick on tap */
 input.hap { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: .001; z-index: 3; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+/* account */
+.acct-card { display: flex; flex-direction: column; gap: 10px; }
+.acct-card > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.acct-btns { display: flex; gap: 8px; }
+.auth input { width: 100%; margin: 6px 0; font-size: 16px; }
+.au-err { color: #ff8a8a; min-height: 1.2em; margin: 4px 0; }
+.au-links { display: flex; justify-content: space-between; margin-top: 10px; }

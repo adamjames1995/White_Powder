@@ -2062,7 +2062,7 @@ function logoLights() {
   const bulbs = [];
   for (let i = 0; i < N; i++) for (const t of [0.25, 0.5, 0.75]) {
     const x = (i + t) * 100 / N, y = DIP * (1 - (2 * t - 1) ** 2);
-    bulbs.push(`<i style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}px;animation-delay:-${(Math.random() * 3).toFixed(2)}s;animation-duration:${(2.2 + Math.random() * 1.8).toFixed(2)}s"></i>`);
+    bulbs.push(`<i style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}px;animation-delay:-${(Math.random() * 9).toFixed(2)}s;animation-duration:${(5 + Math.random() * 4).toFixed(2)}s"></i>`);
   }
   brand.insertAdjacentHTML('beforeend', `<span class="logo-lights" aria-hidden="true"><svg viewBox="0 0 100 ${DIP * 2}" preserveAspectRatio="none"><path d="M0 0 ${wire}" vector-effect="non-scaling-stroke"/></svg>${bulbs.join('')}</span>`);
 }

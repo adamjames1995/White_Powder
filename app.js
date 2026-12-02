@@ -3159,18 +3159,78 @@ async function postSub(body) {
   return r.json();
 }
 
+// ---------- profile photo: Google photo, selfie, upload, or your rider's head ----------
+const PHOTO_KEY = 'wp:photo:v1';
+const getPhoto = () => { try { return JSON.parse(localStorage.getItem(PHOTO_KEY) || 'null'); } catch { return null; } };
+const setPhoto = (p) => { try { p ? localStorage.setItem(PHOTO_KEY, JSON.stringify(p)) : localStorage.removeItem(PHOTO_KEY); } catch {} updateHeaderPhoto(); };
+function photoHtml(size = 56, p = getPhoto()) {
+  if (p?.kind === 'avatar' && myAv()) return `<span class="pfp" style="width:${size}px;height:${size}px">${avatarSvg(myAv(), { size, mode: 'badge' })}</span>`;
+  if (p?.src) return `<img class="pfp" src="${esc(p.src)}" width="${size}" height="${size}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'pfp ph',textContent:'${esc((acct.currentUser()?.email || aiMe().name || '?')[0].toUpperCase())}'}))"/>`;
+  const initial = (aiMe().name || acct.currentUser()?.email || '?')[0].toUpperCase();
+  return `<span class="pfp ph" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px">${esc(initial)}</span>`;
+}
+function updateHeaderPhoto() {
+  const btn = document.querySelector('.topbar a[href="#/settings"]'); if (!btn) return;
+  // Signed in → your photo (or initial) replaces the gear, so it's obvious you're signed in. Tapping it still opens Settings.
+  const show = !!acct.currentUser();
+  btn.classList.toggle('has-pfp', show);
+  btn.setAttribute('aria-label', show ? 'Account and settings' : 'Settings');
+  btn.querySelector('.hdr-pfp')?.remove();
+  if (show) btn.insertAdjacentHTML('beforeend', `<span class="hdr-pfp">${photoHtml(36)}</span>`);
+}
+// Square-crop and shrink an image to 256 px so it syncs light.
+function shrinkImage(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+      const s = Math.min(img.naturalWidth, img.naturalHeight), sx = (img.naturalWidth - s) / 2, sy = (img.naturalHeight - s) / 2;
+      c.getContext('2d').drawImage(img, sx, sy, s, s, 0, 0, n, n);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Couldn\'t read that photo')); };
+    img.src = url;
+  });
+}
+function openPhotoPicker(onDone) {
+  const u = acct.currentUser(), g = u?.picture;
+  const m = modal(`<div class="pfp-pick">
+    <div class="cam-h"><b>Profile photo</b><button class="circ sm" id="pp-x" aria-label="Close">✕</button></div>
+    <div class="pfp-now">${photoHtml(96)}</div>
+    <div class="pfp-opts">
+      ${g ? `<button class="pfp-opt" id="pp-google"><img class="pfp" src="${esc(g)}" width="44" height="44" alt="" referrerpolicy="no-referrer"/><span>Use my Google photo</span></button>` : ''}
+      <label class="pfp-opt"><span class="pfp ic">📷</span><span>Take a selfie</span><input type="file" accept="image/*" capture="user" id="pp-selfie" hidden></label>
+      <label class="pfp-opt"><span class="pfp ic">🖼️</span><span>Choose from library</span><input type="file" accept="image/*" id="pp-upload" hidden></label>
+      <button class="pfp-opt" id="pp-avatar">${myAv() ? `<span class="pfp" style="width:44px;height:44px">${avatarSvg(myAv(), { size: 44, mode: 'badge' })}</span><span>Use my rider's head</span>` : `<span class="pfp ic">⛷️</span><span>Build a rider and use its head</span>`}</button>
+      ${getPhoto() ? '<button class="linkbtn" id="pp-remove">Remove photo</button>' : ''}
+    </div><p class="small au-err" id="pp-err"></p></div>`);
+  const done = () => { m.remove(); onDone?.(); };
+  m.querySelector('#pp-x').onclick = () => m.remove();
+  m.querySelector('#pp-google')?.addEventListener('click', () => { setPhoto({ kind: 'google', src: g }); done(); });
+  for (const id of ['#pp-selfie', '#pp-upload']) m.querySelector(id).addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    try { setPhoto({ kind: id === '#pp-selfie' ? 'selfie' : 'upload', src: await shrinkImage(f) }); done(); } catch (err) { m.querySelector('#pp-err').textContent = err.message; }
+  });
+  m.querySelector('#pp-avatar').addEventListener('click', () => {
+    if (myAv()) { setPhoto({ kind: 'avatar' }); done(); }
+    else { m.remove(); openAvatarBuilder(() => { setPhoto({ kind: 'avatar' }); onDone?.(); }); }
+  });
+  m.querySelector('#pp-remove')?.addEventListener('click', () => { setPhoto(null); done(); });
+}
+
 // ---------- account (optional): sign in to keep settings in sync across devices ----------
 function accountCard() {
   const u = acct.currentUser(), at = acct.lastSynced();
-  if (u) return `<h3>Account</h3><div class="card pad acct-card"><div><b>${esc(u.email || 'Signed in')}</b>
-    <span class="small muted">Settings sync automatically${at ? ` · last synced ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</span></div>
+  if (u) return `<h3>Account</h3><div class="card pad acct-card"><div class="acct-row"><button class="pfp-btn" id="acct-photo" aria-label="Change profile photo">${photoHtml(56)}<span class="pfp-edit">Edit</span></button><div class="acct-id"><b>${esc(u.email || 'Signed in')}</b>
+    <span class="small muted">Settings sync automatically${at ? ` · last synced ${new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</span></div></div>
     <div class="acct-btns"><button class="btn sm" id="acct-sync">Sync now</button><button class="btn sm" id="acct-out">Sign out</button></div></div>`;
   return `<h3>Account</h3><div class="card pad acct-card"><div><b>Save your setup</b><span class="small muted">Optional. Sign in to keep your mountains, order, rider, vehicle and settings on every device.</span></div>
     <button class="btn primary" id="acct-in">Sign in or create account</button></div>`;
 }
 function bindAccountCard(rerender) {
   document.getElementById('acct-in')?.addEventListener('click', () => openAuth(rerender));
-  document.getElementById('acct-out')?.addEventListener('click', async () => { if (!confirm('Sign out? Your settings stay on this device.')) return; await acct.signOut(); rerender(); });
+  document.getElementById('acct-photo')?.addEventListener('click', () => openPhotoPicker(rerender));
+  document.getElementById('acct-out')?.addEventListener('click', async () => { if (!confirm('Sign out? Your settings stay on this device.')) return; await acct.signOut(); updateHeaderPhoto(); rerender(); });
   document.getElementById('acct-sync')?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
     try { const r = await acct.pullSettings(); if (r === 'applied') return location.reload(); await acct.pushSettings(); miniToast('Synced'); } catch (err) { miniToast(`Couldn't sync: ${err.message}`); }
@@ -3228,9 +3288,12 @@ function openAuth(onDone, mode = 'in') {
 // First sign-in on a device: if the account already has settings, use them; otherwise upload this device's.
 async function afterSignIn() {
   const r = await acct.pullSettings().catch(() => 'error');
+  const g = acct.currentUser()?.picture;
+  if (g && !getPhoto()) setPhoto({ kind: 'google', src: g }); // signed in with Google: use that photo until you pick another
   if (r === 'applied') { miniToast('Loaded your saved setup'); setTimeout(() => location.reload(), 600); return; }
   if (r === 'empty' || r === 'current') await acct.pushSettings().catch(() => {});
   miniToast('Signed in — your settings will sync');
+  updateHeaderPhoto();
 }
 async function accountBoot() {
   const kind = acct.consumeAuthRedirect();
@@ -3620,4 +3683,5 @@ refresh();
 setTimeout(() => (localStorage.getItem(ONBOARD_KEY) ? maybeShowDonate() : maybeShowDonate(() => startOnboarding())), 700);
 setTimeout(() => { if (!document.querySelector('.modal')) holidayPromo(); }, 2600);
 holidayDecor();
-accountBoot();
+accountBoot().finally(updateHeaderPhoto);
+updateHeaderPhoto();

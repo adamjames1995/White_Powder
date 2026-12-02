@@ -2739,11 +2739,11 @@ function openAvatarBuilder(onDone, startTab = 'ride') {
   const chips = (k, list) => `<div class="av-chips wrap" data-k="${k}">${list.map((t, i) => `<button data-i="${i}">${esc(Array.isArray(t) ? t[1] : t)}</button>`).join('')}</div>`;
   const sec = (h, inner) => `<div class="av-sec"><h4>${h}</h4>${inner}</div>`;
   const TABS = {
-    ride: ['Ride', () => sec('I ride', chips('ride', AV.ride)) + sec('Build (no judgment)', chips('build', AV.build)) + sec('Skin', sw('skin', AV.skin)) + sec(`${a.ride === 1 ? 'Board' : 'Skis'} & helmet color`, sw('helmet', AV.color))
+    ride: ['Ride', () => sec('I ride', chips('ride', AV.ride)) + sec('Build (no judgment)', chips('build', AV.build)) + sec('Skin', sw('skin', AV.skin)) + sec(`${a.ride === 1 ? 'Board' : 'Skis'} color`, sw('gear', AV.color))
       + `<label class="opt"><input type="checkbox" data-acc="stickers" ${a.acc.includes('stickers') ? 'checked' : ''}/> Sticker-bomb my ${a.ride === 1 ? 'board' : 'skis'} and helmet</label>`],
-    head: ['Head', () => sec('Helmet / hat', chips('helmStyle', AV.helmStyle)) + sec('Eyewear', chips('eyewear', AV.eyewear)) + sec('Lens', sw('lens', AV.lens.map((l) => [l[0], l[1]])))],
-    fit: ['Outfit', () => sec('Jacket', chips('jacketStyle', AV.jacketStyle)) + sec('Jacket color', sw('jacket', AV.color)) + sec('Accent color (stripes, hoods, packs, scarves)', sw('accent', AV.color))
-      + sec('Pants', chips('pantsStyle', AV.pantsStyle)) + (a.jacketStyle === 2 ? '' : sec('Pants color', sw('pants', AV.color))) + sec('Gloves', sw('gloves', AV.color))],
+    head: ['Head', () => sec('Helmet / hat', chips('helmStyle', AV.helmStyle)) + sec('Helmet / hat color', sw('helmet', AV.color)) + sec('Eyewear', chips('eyewear', AV.eyewear)) + sec('Lens', sw('lens', AV.lens.map((l) => [l[0], l[1]])))],
+    fit: ['Outfit', () => sec('Jacket', chips('jacketStyle', AV.jacketStyle)) + (a.jacketStyle === 9 ? '' : sec('Jacket color', sw('jacket', AV.color))) + sec('Accent color (stripes, hoods, packs, scarves)', sw('accent', AV.color))
+      + sec('Pants', chips('pantsStyle', AV.pantsStyle)) + (a.jacketStyle === 2 || a.pantsStyle === 4 ? '' : sec(a.pantsStyle === 7 ? 'Kilt color' : 'Pants color', sw('pants', AV.color))) + sec('Gloves', sw('gloves', AV.color))],
     acc: ['Add-ons', () => holidayChips() + `<p class="small muted" style="margin:4px 0 8px">Pile on as many as you want — tap again to remove.</p><div class="av-chips wrap">${ACC.map(([k, l]) => `<button data-acc="${k}" class="${a.acc.includes(k) ? 'on' : ''}">${a.acc.includes(k) ? '✓ ' : '+ '}${esc(l)}</button>`).join('')}</div>`
       + (a.acc.filter((k) => !ACC.some((x) => x[0] === k) && !hol.some((h) => h.props.includes(k))).length ? `<h4 class="av-past">Holiday props you're wearing</h4><div class="av-chips wrap">${a.acc.filter((k) => !ACC.some((x) => x[0] === k) && !hol.some((h) => h.props.includes(k))).map((k) => `<button data-acc="${k}" class="on">✓ ${esc(accLabel(k))}</button>`).join('')}</div>` : '')
       + (a.acc.length ? `<button class="linkbtn" id="av-clear" style="margin-top:8px">Remove all add-ons</button>` : '')],
@@ -2788,7 +2788,7 @@ function openAvatarBuilder(onDone, startTab = 'ride') {
     const p = m.querySelector('#av-panel'); p.innerHTML = TABS[tab][1]();
     p.querySelectorAll('[data-k] [data-i]').forEach((b) => b.addEventListener('click', () => {
       const k = b.closest('[data-k]').dataset.k; a = { ...a, [k]: Number(b.dataset.i) };
-      refresh(k === 'ride' || k === 'jacketStyle');
+      refresh(k === 'ride' || k === 'jacketStyle' || k === 'pantsStyle');
     }));
     p.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener(b.tagName === 'INPUT' ? 'change' : 'click', () => {
       const k = b.dataset.acc; a = { ...a, acc: a.acc.includes(k) ? a.acc.filter((x) => x !== k) : [...a.acc, k] };

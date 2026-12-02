@@ -27,122 +27,24 @@
   <link rel="preload" as="image" href="/icons/ikon-word.png" />
 </head>
 <body>
-  <!-- Cold-start splash (storyboard): night peaks → a skier drops in → carves the logo's crescent → passes the
-       camera → powder whiteout → the WP logo on snow → the app. Fresh launches only (not when resuming). -->
-  <div id="splash" aria-hidden="true"><canvas id="splash-c"></canvas><img src="/icons/mark.png?v=2" alt="" id="splash-mark" /></div>
+  <!-- Cold-start intro video (storyboard film). Fresh launches only — resuming from the background never reloads
+       the page, and same-session reloads are skipped. Tap to skip; if the video can't play (Low Power Mode, slow
+       network) the app just opens. -->
+  <div id="splash" aria-hidden="true"><video id="splash-v" muted playsinline webkit-playsinline preload="auto" poster="/media/intro-poster.jpg"><source src="/media/intro.mp4" type="video/mp4"></video></div>
   <script>
   (function () {
-    var el = document.getElementById('splash');
+    var el = document.getElementById('splash'), v = document.getElementById('splash-v'), done = false;
     var skip = false;
     try { skip = sessionStorage.getItem('wp:splashed') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches; sessionStorage.setItem('wp:splashed', '1'); } catch (e) {}
     if (skip) { el.remove(); return; }
-    var SL = window.__splashSlow || 1;
-    var c = document.getElementById('splash-c'), g = c.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
-    var W = innerWidth, H = innerHeight; c.width = W * dpr; c.height = H * dpr; g.scale(dpr, dpr);
-    var M = Math.min(W, H * .75); // scene scale
-    // timeline (s): 0 night · .2 skier drops in · .6 crescent carve · 1.0 passes close · 1.3 whiteout · 1.7 logo · 2.2 app
-    var T_CARVE = 1.25, T_WHITE = 1.45, T_LOGO = 1.72, T_END = 2.3;
-    var t0 = performance.now(), parts = [], trail = [], done = false, last = 0;
-    var puff = document.createElement('canvas'); puff.width = puff.height = 64;
-    (function () { var q = puff.getContext('2d'), r = q.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.5, 'rgba(240,246,255,.75)'); r.addColorStop(1, 'rgba(230,240,255,0)'); q.fillStyle = r; q.fillRect(0, 0, 64, 64); })();
-    function sm(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
-    // ---- night peaks (layers, moonlit faces) ----
-    var bg = document.createElement('canvas'); bg.width = W * dpr; bg.height = H * dpr;
-    (function () {
-      var q = bg.getContext('2d'); q.scale(dpr, dpr);
-      var sky = q.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#05070d'); sky.addColorStop(.45, '#0d1626'); sky.addColorStop(1, '#070a12'); q.fillStyle = sky; q.fillRect(0, 0, W, H);
-      var glow = q.createRadialGradient(W * .62, H * .2, 0, W * .62, H * .2, M * .9); glow.addColorStop(0, 'rgba(120,150,200,.22)'); glow.addColorStop(1, 'rgba(0,0,0,0)'); q.fillStyle = glow; q.fillRect(0, 0, W, H);
-      function peak(pts, fill, snow) {
-        q.beginPath(); q.moveTo(pts[0][0] * W, pts[0][1] * H); pts.forEach(function (p) { q.lineTo(p[0] * W, p[1] * H); }); q.lineTo(W, H); q.lineTo(0, H); q.closePath(); q.fillStyle = fill; q.fill();
-        if (snow) snow.forEach(function (f) { q.beginPath(); f.forEach(function (p, i) { q[i ? 'lineTo' : 'moveTo'](p[0] * W, p[1] * H); }); q.closePath(); var sg = q.createLinearGradient(f[0][0] * W, f[0][1] * H, f[f.length - 1][0] * W, f[f.length - 1][1] * H); sg.addColorStop(0, 'rgba(235,242,255,.95)'); sg.addColorStop(1, 'rgba(160,180,215,.15)'); q.fillStyle = sg; q.fill(); });
-      }
-      peak([[0, .5], [.12, .44], [.22, .47], [.32, .4], [.42, .45], [.5, .42], [.62, .47], [.75, .41], [.88, .46], [1, .43]], '#111a2a', [[[.32, .4], [.28, .43], [.34, .425]], [[.75, .41], [.71, .44], [.77, .43]]]);
-      peak([[0, .58], [.18, .48], [.3, .36], [.4, .3], [.48, .34], [.58, .24], [.66, .17], [.74, .26], [.82, .33], [.92, .37], [1, .4]], '#0c1322',
-        [[[.66, .17], [.6, .235], [.63, .245], [.645, .22], [.655, .27], [.67, .2]], [[.4, .3], [.36, .34], [.39, .345], [.41, .32]], [[.3, .36], [.26, .4], [.29, .405]], [[.58, .24], [.54, .29], [.565, .285]]]);
-      var floor = q.createLinearGradient(0, H * .45, 0, H); floor.addColorStop(0, 'rgba(10,15,26,0)'); floor.addColorStop(.35, '#0a0f1a'); floor.addColorStop(1, '#06080e'); q.fillStyle = floor; q.fillRect(0, H * .42, W, H);
-    })();
-    // ---- the skier: white silhouette, crouched and leaning into the turn ----
-    function skier(x, y, s, lean, dir) {
-      g.save(); g.translate(x, y); g.scale(s * dir, s); g.rotate(lean);
-      g.shadowColor = 'rgba(190,220,255,.85)'; g.shadowBlur = 12; g.fillStyle = '#f7faff'; g.strokeStyle = '#f7faff'; g.lineCap = 'round'; g.lineJoin = 'round';
-      // skis
-      g.lineWidth = 4.5; g.beginPath(); g.moveTo(-46, 8); g.quadraticCurveTo(8, 12, 50, 3); g.quadraticCurveTo(58, 1, 60, -5); g.stroke();
-      // legs: deep, angulated stance (thick so it reads as a solid silhouette)
-      g.lineWidth = 15; g.beginPath(); g.moveTo(-14, 2); g.lineTo(-20, -18); g.lineTo(-4, -30); g.stroke();
-      g.lineWidth = 14; g.beginPath(); g.moveTo(14, 2); g.lineTo(18, -16); g.lineTo(4, -28); g.stroke();
-      g.lineWidth = 10; g.beginPath(); g.moveTo(-16, 4); g.lineTo(-12, 4); g.moveTo(12, 4); g.lineTo(18, 4); g.stroke(); // boots
-      // torso, leaning forward into the turn
-      g.beginPath(); g.moveTo(-14, -26); g.quadraticCurveTo(-8, -46, 16, -56); g.lineTo(30, -56); g.quadraticCurveTo(34, -48, 24, -40); g.quadraticCurveTo(10, -30, 8, -20); g.closePath(); g.fill();
-      // head + helmet
-      g.beginPath(); g.arc(34, -64, 10, 0, Math.PI * 2); g.fill();
-      // arms reaching forward/down, poles trailing back
-      // both arms reach forward (racer's stance), poles sweep back past the hips
-      g.lineWidth = 8; g.beginPath(); g.moveTo(26, -50); g.lineTo(42, -40); g.lineTo(54, -44); g.stroke();
-      g.globalAlpha = .9; g.beginPath(); g.moveTo(16, -48); g.lineTo(30, -34); g.lineTo(44, -34); g.stroke(); g.globalAlpha = 1;
-      g.beginPath(); g.arc(55, -44, 5, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(45, -34, 5, 0, Math.PI * 2); g.fill();
-      g.lineWidth = 2.4; g.beginPath(); g.moveTo(55, -44); g.lineTo(-30, -14); g.moveTo(45, -34); g.lineTo(-40, -2); g.stroke();
-      g.restore();
-    }
-    // ---- path: drop in from the right → down-left → crescent along the bottom → at the camera ----
-    var path = [[.80, .40, .18], [.62, .50, .26], [.34, .60, .38], [.16, .70, .52], [.30, .80, .72], [.56, .80, 1.1], [.66, .78, 2.2], [.64, .74, 3.4], [.60, .72, 5.2]];
-    function at(u) { var n = path.length - 1, f = Math.min(n - 1e-6, Math.max(0, u) * n), i = Math.floor(f), k = f - i, p0 = path[Math.max(0, i - 1)], p1 = path[i], p2 = path[i + 1], p3 = path[Math.min(n, i + 2)];
-      function cr(j) { return .5 * (2 * p1[j] + (-p0[j] + p2[j]) * k + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * k * k + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * k * k * k); }
-      return [cr(0) * W, cr(1) * H, cr(2) * M / 300]; }
-    function frame(now) {
-      if (done) return;
-      var t = (now - t0) / 1000 / SL, dt = Math.min(.05, t - last || .016); last = t; window.__splashT = t;
-      g.clearRect(0, 0, W, H);
-      var sk = null;
-      var night = 1 - sm((t - T_WHITE + .15) / .2);
-      if (night > 0) { g.globalAlpha = night; g.drawImage(bg, 0, 0, W, H); g.globalAlpha = 1; }
-      // skier + glowing carve
-      if (t > .18 && t < T_WHITE) {
-        var u = sm((t - .18) / (T_CARVE - .18)) * .985, p = at(u), q = at(Math.min(1, u + .01)), ang = Math.atan2(q[1] - p[1], q[0] - p[0]), dir = q[0] >= p[0] ? 1 : -1;
-        trail.push([p[0], p[1] + 6 * p[2], p[2], t]);
-        // the carve: a glowing ribbon that brightens toward the skier
-        g.save(); g.globalCompositeOperation = 'lighter';
-        for (var i = 1; i < trail.length; i++) {
-          var a = trail[i - 1], b = trail[i], age = t - b[3], al = Math.max(0, 1 - age / .9) * (.25 + .75 * i / trail.length);
-          if (al <= 0) continue;
-          g.strokeStyle = 'rgba(200,220,255,' + (al * .55) + ')'; g.lineWidth = 14 * b[2]; g.lineCap = 'round';
-          g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
-          g.strokeStyle = 'rgba(255,255,255,' + al + ')'; g.lineWidth = 3.5 * b[2]; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
-        }
-        g.restore();
-        // powder: glitter + clouds thrown off the outside of the turn, a lot more as it gets close
-        var n = Math.round((20 + 120 * Math.min(2.2, p[2] * 300 / M)) * dt * 6);
-        for (var k = 0; k < n; k++) {
-          var out = ang + Math.PI * (dir > 0 ? .55 : -.55) + (Math.random() - .5) * 1.4, sp = (40 + Math.random() * 220) * p[2];
-          parts.push({ x: p[0] + (Math.random() - .5) * 20 * p[2], y: p[1] + 6 * p[2], vx: Math.cos(out) * sp - Math.cos(ang) * 60 * p[2], vy: Math.sin(out) * sp - 40 * p[2], r: Math.random() < .75 ? (.8 + Math.random() * 2.2) * Math.min(p[2], 2) : Math.min(46, (5 + Math.random() * 14) * p[2]), life: .5 + Math.random() * .7, age: 0 });
-        }
-        sk = u < .975 ? [p[0], p[1], p[2], Math.sin(u * Math.PI * 3) * .18 - .1, dir] : null;
-      }
-      // whiteout: the close pass blasts powder across the whole screen
-      if (t > T_CARVE - .06 && t < T_WHITE + .2) for (var j = 0; j < 26; j++) {
-        var yy = H * (.2 + Math.random() * .95), sp2 = 900 + Math.random() * 1600;
-        parts.push({ x: -40 + Math.random() * W * .7, y: yy, vx: sp2, vy: -sp2 * (.25 + Math.random() * .3), r: 18 + Math.random() * 70, life: .5 + Math.random() * .4, age: 0 });
-      }
-      var wash = sm((t - T_CARVE) / (T_WHITE - T_CARVE));
-      // logo stage: bright snow-light background
-      if (t > T_WHITE - .05) { var lg = g.createLinearGradient(0, 0, 0, H); lg.addColorStop(0, '#f6f9fd'); lg.addColorStop(1, '#dde7f3'); g.globalAlpha = sm((t - T_WHITE + .05) / .15); g.fillStyle = lg; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
-      for (var m = parts.length - 1; m >= 0; m--) {
-        var s = parts[m]; s.age += dt; if (s.age > s.life) { parts.splice(m, 1); continue; }
-        s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= .97; s.vy = s.vy * .97 + 160 * dt; s.r *= 1 + dt * .6;
-        var fa = 1 - s.age / s.life;
-        if (s.r > 4) { g.globalAlpha = fa * .9; g.drawImage(puff, s.x - s.r * 1.5, s.y - s.r * 1.5, s.r * 3, s.r * 3); }
-        else { g.globalAlpha = fa; g.fillStyle = '#ffffff'; g.fillRect(s.x, s.y, s.r, s.r); }
-      }
-      g.globalAlpha = 1;
-      if (sk) skier(sk[0], sk[1], sk[2], sk[3], sk[4]); // the skier stays on top of its own spray
-      if (wash > 0 && t < T_LOGO + .3) { g.globalAlpha = wash * (1 - sm((t - T_LOGO) / .35)); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
-      if (t > T_LOGO - .1) el.classList.add('logo');
-      if (t >= T_END) { finish(); return; }
-      requestAnimationFrame(frame);
-    }
-    function finish() { if (done) return; done = true; el.classList.add('logo', 'out'); setTimeout(function () { el.remove(); }, 600); }
+    function finish() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 550); }
     el.addEventListener('click', finish);
-    setTimeout(finish, (T_END + 1.2) * 1000 * SL); // never block the app
-    requestAnimationFrame(frame);
+    v.addEventListener('ended', finish);
+    v.addEventListener('error', finish, true);
+    // the film ends on the logo on white; it holds that frame while the app fades up through it
+    var p = v.play(); if (p && p.catch) p.catch(finish);
+    setTimeout(function () { if (!v.currentTime) finish(); }, 2500); // never stuck on a frozen first frame
+    setTimeout(finish, 6500);
   })();
   </script>
   <header class="topbar">

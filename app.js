@@ -2056,7 +2056,7 @@ function logoDecor() {
 const LIGHT_COLORS = ['255, 92, 92', '255, 196, 87', '88, 214, 141', '96, 165, 250', '255, 250, 240']; // red, amber, green, blue, warm white
 function logoLights() {
   const brand = document.querySelector('.topbar .brand'); if (!brand) return;
-  brand.querySelector('.logo-lights')?.remove();
+  brand.querySelectorAll('.logo-lights, .logo-tree').forEach((e) => e.remove());
   if (holToday()?.key !== 'christmas') return;
   const N = 5, DIP = 5; // scallops across the logo, droop in px
   const wire = Array.from({ length: N }, (_, i) => `Q${((i + 0.5) * 100 / N).toFixed(1)} ${DIP * 2} ${((i + 1) * 100 / N).toFixed(1)} 0`).join(' ');
@@ -2066,6 +2066,13 @@ function logoLights() {
     bulbs.push(`<i style="--c:${LIGHT_COLORS[bulbs.length % LIGHT_COLORS.length]};left:${x.toFixed(1)}%;top:${y.toFixed(1)}px;animation-delay:-${(Math.random() * 9).toFixed(2)}s;animation-duration:${(5 + Math.random() * 4).toFixed(2)}s"></i>`);
   }
   brand.insertAdjacentHTML('beforeend', `<span class="logo-lights" aria-hidden="true"><svg viewBox="0 0 100 ${DIP * 2}" preserveAspectRatio="none"><path d="M0 0 ${wire}" vector-effect="non-scaling-stroke"/></svg>${bulbs.join('')}</span>`);
+  // a little tree to the right of the whole logo, with a star and a few twinkling ornaments
+  const orn = [[11, 14, 0], [7.5, 20, 2], [14.5, 21, 3], [10, 26, 1], [5, 27.5, 4], [16, 28, 0]]
+    .map(([x, y, c], k) => `<circle cx="${x}" cy="${y}" r="1.1" style="--c:${LIGHT_COLORS[c]};animation-delay:-${(k * 1.7).toFixed(1)}s;animation-duration:${(5.5 + (k % 3) * 1.3).toFixed(1)}s"/>`).join('');
+  brand.insertAdjacentHTML('beforeend', `<svg class="logo-tree" viewBox="0 0 21 34" aria-hidden="true">
+    <path class="lt-star" d="M10.5 1.2l1.05 2.2 2.4.3-1.75 1.65.45 2.35-2.15-1.15-2.15 1.15.45-2.35L7.05 3.7l2.4-.3z"/>
+    <path class="lt-tree" d="M10.5 6.5 L15 13 H13 L17.5 20 H15.2 L20 28.5 H1 L5.8 20 H3.5 L8 13 H6 Z"/>
+    <rect class="lt-trunk" x="9" y="28.5" width="3" height="3.5" rx=".5"/>${orn}</svg>`);
 }
 function holidayBanner() {
   const h = holToday(); if (!h || localStorage.getItem(holKey())) return '';

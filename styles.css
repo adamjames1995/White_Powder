@@ -1081,6 +1081,15 @@ html[data-holiday="groundhog"], html[data-holiday="mardigras"], html[data-holida
 .logo-hol.d3 { right: -12px; bottom: -6px; font-size: 13px; --r: -6deg; animation-delay: -2s; }
 @keyframes logosway { 0%, 100% { transform: rotate(var(--r)) translateY(0); } 50% { transform: rotate(calc(var(--r) * -0.4)) translateY(-1.5px); } }
 @media (prefers-reduced-motion: reduce) { .logo-hol { animation: none; transform: rotate(var(--r)); } }
+/* Christmas: soft white string lights draped across the top of the logo */
+.logo-lights { position: absolute; left: -4px; right: -4px; top: -7px; height: 10px; pointer-events: none; }
+.logo-lights svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.logo-lights path { fill: none; stroke: #3d4a40; stroke-width: 1; opacity: .8; }
+.logo-lights i { position: absolute; width: 3px; height: 4px; margin: 0 0 0 -1.5px; border-radius: 50% 50% 45% 45%;
+  background: #fffaf0; box-shadow: 0 0 3px 1px rgba(255, 246, 220, .75), 0 0 7px 2px rgba(255, 246, 220, .25);
+  animation: lighttwinkle ease-in-out infinite alternate; }
+@keyframes lighttwinkle { 0% { opacity: .45; } 60% { opacity: .9; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .logo-lights i { animation: none; opacity: .9; } }
 /* richer falling: drift + sway on the outer, 3D tumble on the inner */
 .hol-fx i { display: block; animation-name: holfall2; animation-timing-function: linear; }
 .hol-fx i b { display: block; font-weight: normal; animation: holtumble ease-in-out infinite alternate; transform-origin: 50% 40%; }

@@ -2052,6 +2052,20 @@ function logoDecor() {
   brand.insertAdjacentHTML('beforeend', `<span class="logo-hol d1" aria-hidden="true">${a}</span><span class="logo-hol d2" aria-hidden="true">${b}</span><span class="logo-hol d3" aria-hidden="true">${c}</span>`);
   brand.title = `${h.name}!`;
 }
+// A string of soft white twinkle lights draped along the top of the logo during the Christmas window.
+function logoLights() {
+  const brand = document.querySelector('.topbar .brand'); if (!brand) return;
+  brand.querySelector('.logo-lights')?.remove();
+  if (holToday()?.key !== 'christmas') return;
+  const N = 5, DIP = 5; // scallops across the logo, droop in px
+  const wire = Array.from({ length: N }, (_, i) => `Q${((i + 0.5) * 100 / N).toFixed(1)} ${DIP * 2} ${((i + 1) * 100 / N).toFixed(1)} 0`).join(' ');
+  const bulbs = [];
+  for (let i = 0; i < N; i++) for (const t of [0.25, 0.5, 0.75]) {
+    const x = (i + t) * 100 / N, y = DIP * (1 - (2 * t - 1) ** 2);
+    bulbs.push(`<i style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}px;animation-delay:-${(Math.random() * 3).toFixed(2)}s;animation-duration:${(2.2 + Math.random() * 1.8).toFixed(2)}s"></i>`);
+  }
+  brand.insertAdjacentHTML('beforeend', `<span class="logo-lights" aria-hidden="true"><svg viewBox="0 0 100 ${DIP * 2}" preserveAspectRatio="none"><path d="M0 0 ${wire}" vector-effect="non-scaling-stroke"/></svg>${bulbs.join('')}</span>`);
+}
 function holidayBanner() {
   const h = holToday(); if (!h || localStorage.getItem(holKey())) return '';
   const title = h.key === 'birthday' ? `Happy birthday${aiMe().name ? `, ${esc(aiMe().name)}` : ''}!` : `${esc(h.name.replace(/^Happy /, 'Happy '))}${/!$/.test(h.name) ? '' : '!'}`;
@@ -3767,5 +3781,6 @@ refresh();
 setTimeout(() => (localStorage.getItem(ONBOARD_KEY) ? maybeShowDonate() : maybeShowDonate(() => startOnboarding())), 700);
 setTimeout(() => { if (!document.querySelector('.modal')) holidayPromo(); }, 2600);
 holidayDecor();
+logoLights();
 accountBoot().finally(updateHeaderPhoto);
 updateHeaderPhoto();

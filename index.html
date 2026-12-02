@@ -35,7 +35,7 @@
   (function () {
     var el = document.getElementById('splash'), v = document.getElementById('splash-v'), done = false;
     var skip = false;
-    try { skip = sessionStorage.getItem('wp:splashed') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches; sessionStorage.setItem('wp:splashed', '1'); } catch (e) {}
+    try { skip = localStorage.getItem('wp:intro:v1') === '0' || sessionStorage.getItem('wp:splashed') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches; sessionStorage.setItem('wp:splashed', '1'); } catch (e) {}
     if (skip) { el.remove(); return; }
     function finish() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 550); }
     el.addEventListener('click', finish);

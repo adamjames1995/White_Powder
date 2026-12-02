@@ -3427,6 +3427,7 @@ async function renderSettings() {
     <section class="section stack">
       <h3>Webcams</h3>
       <label class="opt"><input type="checkbox" id="cam-auto" ${camAutoplay() ? 'checked' : ''}/> Auto-play the first cam when I open a mountain (on by default)</label>
+      <label class="opt"><input type="checkbox" id="intro-on" ${localStorage.getItem('wp:intro:v1') !== '0' ? 'checked' : ''}/> Play the opening animation when the app starts</label>
       <p class="small muted">Off by default: live video uses more data and can slow things down. When off, tap any cam preview to play it.</p>
     </section>
     <section class="section stack" id="push-box">
@@ -3441,7 +3442,7 @@ async function renderSettings() {
   const readPrefs = () => ({
     threshold: +document.getElementById('thr').value,
     withinDays: +document.getElementById('win').value,
-    resorts: [...app.querySelectorAll('input[type=checkbox][value]:not(#cam-auto):checked')].map((c) => c.value),
+    resorts: [...app.querySelectorAll('input[type=checkbox][value]:not(#cam-auto):not(#intro-on):checked')].map((c) => c.value),
   });
   const save = async () => {
     const p = readPrefs(); setPrefs(p);
@@ -3454,6 +3455,7 @@ async function renderSettings() {
     try { localStorage.setItem('wp:theme:v1', b.dataset.themeOpt); } catch {}
     window.wpTheme?.(); renderSettings();
   }));
+  document.getElementById('intro-on')?.addEventListener('change', (e) => { try { localStorage.setItem('wp:intro:v1', e.target.checked ? '1' : '0'); } catch {} miniToast(e.target.checked ? 'Opening animation on' : 'Opening animation off'); });
   document.getElementById('set-av')?.addEventListener('click', () => openAvatarBuilder(() => renderSettings()));
   bindAccountCard(() => renderSettings());
   fillAccuracySettings();

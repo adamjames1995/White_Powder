@@ -1163,11 +1163,12 @@ html[data-theme="light"] .au-btn.apple { background: #000; color: #fff; border-c
 .topbar a.has-pfp .pfp { box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
 .hdr-pfp { display: flex; }
 html[data-theme="light"] .pfp-opt { border-color: rgba(0,0,0,.1); background: rgba(0,0,0,.03); }
-/* cold-start splash: one big carve around the logo, powder whiteout, app opens through it */
-#splash { position: fixed; inset: 0; z-index: 10000; background: #141414; }
+/* cold-start splash (storyboard): night carve → whiteout → logo on snow → app */
+#splash { position: fixed; inset: 0; z-index: 10000; background: #05070d; }
 #splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#splash-mark { position: absolute; left: 50%; top: 47%; width: min(64vw, 300px); transform: translate(-50%, -58%) scale(.96); opacity: 0; animation: splashmark .5s .05s ease-out forwards; }
-@keyframes splashmark { to { opacity: 1; transform: translate(-50%, -58%) scale(1); } }
-#splash.white { background: #fff; }
-#splash.white #splash-mark, #splash.white canvas { display: none; }
-#splash.out { opacity: 0; transition: opacity .55s ease .08s; pointer-events: none; }
+/* the logo in deep navy on snow (the mark is white, so tint it) */
+#splash-mark { position: absolute; left: 50%; top: 46%; width: min(66vw, 320px); transform: translate(-50%, -50%) scale(.9); opacity: 0;
+  filter: brightness(0) saturate(100%) invert(17%) sepia(22%) saturate(1500%) hue-rotate(185deg) brightness(.95) drop-shadow(0 6px 14px rgba(30,50,80,.18));
+  transition: opacity .35s ease, transform .55s cubic-bezier(.2,.9,.25,1.1); }
+#splash.logo #splash-mark { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#splash.out { opacity: 0; transition: opacity .5s ease; pointer-events: none; }

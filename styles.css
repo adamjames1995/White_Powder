@@ -1136,3 +1136,10 @@ input.hap { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; 
 .auth input { width: 100%; margin: 6px 0; font-size: 16px; }
 .au-err { color: #ff8a8a; min-height: 1.2em; margin: 4px 0; }
 .au-links { display: flex; justify-content: space-between; margin-top: 10px; }
+.au-social { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px; }
+.au-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px; border-radius: 12px; font-size: 15px; font-weight: 600; border: 1px solid rgba(255,255,255,.15); }
+.au-btn.apple { background: #fff; color: #000; border-color: #fff; }
+.au-btn.google { background: #fff; color: #1f1f1f; border-color: #dadce0; }
+html[data-theme="light"] .au-btn.apple { background: #000; color: #fff; border-color: #000; }
+.au-or { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 12px; margin: 6px 0 0; }
+.au-or::before, .au-or::after { content: ''; flex: 1; height: 1px; background: rgba(127,127,127,.3); }

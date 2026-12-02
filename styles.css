@@ -1090,14 +1090,13 @@ html[data-holiday="groundhog"], html[data-holiday="mardigras"], html[data-holida
   animation: lighttwinkle ease-in-out infinite; opacity: .85; }
 /* mostly steady, with an occasional soft dim-and-return — each bulb on its own slow cycle */
 @keyframes lighttwinkle { 0%, 72%, 100% { opacity: .85; } 82% { opacity: .62; } 91% { opacity: .95; } }
-.brand:has(.logo-tree) .logo-lights { right: 24px; }
-.logo-tree { height: 26px; width: auto; flex: none; margin-left: 2px; overflow: visible; }
-.logo-tree .lt-tree { fill: #1f6b3f; stroke: #2f8a55; stroke-width: .6; stroke-linejoin: round; }
-.logo-tree .lt-trunk { fill: #6b4a2e; }
-.logo-tree .lt-star { fill: #ffd76a; filter: drop-shadow(0 0 1.5px rgba(255, 215, 106, .7)); }
-.logo-tree circle { --c: 255, 250, 240; fill: rgb(var(--c)); filter: drop-shadow(0 0 1.2px rgba(var(--c), .8)); animation: lighttwinkle ease-in-out infinite; opacity: .85; }
-@media (max-width: 360px) { .logo-tree { height: 22px; } }
-@media (prefers-reduced-motion: reduce) { .logo-tree circle { animation: none; } }
+.brand:has(.logo-tree) .logo-lights { right: 26px; }
+.logo-tree { height: 30px; width: auto; flex: none; margin: -2px 0 0 2px; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.45)); }
+.logo-tree .star { filter: drop-shadow(0 0 1.5px rgba(255, 211, 107, .65)); }
+.logo-tree .orn { --c: 255, 250, 240; fill: rgb(var(--c)); animation: lighttwinkle ease-in-out infinite; opacity: .9; }
+.logo-tree .orn .hl { fill: #fff; opacity: .7; }
+@media (max-width: 360px) { .logo-tree { height: 25px; } }
+@media (prefers-reduced-motion: reduce) { .logo-tree .orn { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .logo-lights i { animation: none; opacity: .85; } }
 /* richer falling: drift + sway on the outer, 3D tumble on the inner */
 .hol-fx i { display: block; animation-name: holfall2; animation-timing-function: linear; }

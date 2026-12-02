@@ -2066,13 +2066,18 @@ function logoLights() {
     bulbs.push(`<i style="--c:${LIGHT_COLORS[bulbs.length % LIGHT_COLORS.length]};left:${x.toFixed(1)}%;top:${y.toFixed(1)}px;animation-delay:-${(Math.random() * 9).toFixed(2)}s;animation-duration:${(5 + Math.random() * 4).toFixed(2)}s"></i>`);
   }
   brand.insertAdjacentHTML('beforeend', `<span class="logo-lights" aria-hidden="true"><svg viewBox="0 0 100 ${DIP * 2}" preserveAspectRatio="none"><path d="M0 0 ${wire}" vector-effect="non-scaling-stroke"/></svg>${bulbs.join('')}</span>`);
-  // a little tree to the right of the whole logo, with a star and a few twinkling ornaments
-  const orn = [[11, 14, 0], [7.5, 20, 2], [14.5, 21, 3], [10, 26, 1], [5, 27.5, 4], [16, 28, 0]]
-    .map(([x, y, c], k) => `<circle cx="${x}" cy="${y}" r="1.1" style="--c:${LIGHT_COLORS[c]};animation-delay:-${(k * 1.7).toFixed(1)}s;animation-duration:${(5.5 + (k % 3) * 1.3).toFixed(1)}s"/>`).join('');
-  brand.insertAdjacentHTML('beforeend', `<svg class="logo-tree" viewBox="0 0 21 34" aria-hidden="true">
-    <path class="lt-star" d="M10.5 1.2l1.05 2.2 2.4.3-1.75 1.65.45 2.35-2.15-1.15-2.15 1.15.45-2.35L7.05 3.7l2.4-.3z"/>
-    <path class="lt-tree" d="M10.5 6.5 L15 13 H13 L17.5 20 H15.2 L20 28.5 H1 L5.8 20 H3.5 L8 13 H6 Z"/>
-    <rect class="lt-trunk" x="9" y="28.5" width="3" height="3.5" rx=".5"/>${orn}</svg>`);
+  // a little decorated tree to the right of the whole logo; its ornaments twinkle like the strand
+  const tiers = ['M20 19 Q27.65 36.36 37.00 47.00 Q33.60 49.60 30.20 47.00 Q26.80 49.60 23.40 47.00 Q20.00 49.60 16.60 47.00 Q13.20 49.60 9.80 47.00 Q6.40 49.60 3.00 47.00 Q12.35 36.36 20 19 Z', 'M20 12 Q25.62 25.02 32.50 33.00 Q29.38 35.60 26.25 33.00 Q23.12 35.60 20.00 33.00 Q16.88 35.60 13.75 33.00 Q10.62 35.60 7.50 33.00 Q14.38 25.02 20 12 Z', 'M20 6 Q23.60 15.30 28.00 21.00 Q25.33 23.60 22.67 21.00 Q20.00 23.60 17.33 21.00 Q14.67 23.60 12.00 21.00 Q16.40 15.30 20 6 Z'].map((d) => `<path d="${d}" fill="url(#wpt-g)"/><path d="${d}" fill="url(#wpt-s)"/>`).join('');
+  const orn = [[17, 15, 0], [23.2, 18.5, 3], [13.5, 27, 1], [20.5, 29.5, 4], [26.5, 25.5, 2], [10, 38.5, 2], [17, 42, 0], [24, 41, 1], [30, 36.5, 3], [22, 36, 4]]
+    .map(([x, y, c], k) => `<g class="orn" style="--c:${LIGHT_COLORS[c]};animation-delay:-${(k * 1.3).toFixed(1)}s;animation-duration:${(5.5 + (k % 4) * 1.1).toFixed(1)}s"><circle cx="${x}" cy="${y}" r="1.35"/><circle class="hl" cx="${x - 0.4}" cy="${y - 0.45}" r=".45"/></g>`).join('');
+  brand.insertAdjacentHTML('beforeend', `<svg class="logo-tree" viewBox="0 0 40 58" aria-hidden="true"><defs>
+    <linearGradient id="wpt-g" x1="0" x2="1"><stop offset="0" stop-color="#3f9a5f"/><stop offset=".45" stop-color="#22713f"/><stop offset="1" stop-color="#0f3f24"/></linearGradient>
+    <linearGradient id="wpt-s" x1="0" x2="0" y1="0" y2="1"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>
+    <linearGradient id="wpt-k" x1="0" x2="1"><stop offset="0" stop-color="#8a5a35"/><stop offset="1" stop-color="#4a2e18"/></linearGradient>
+    <radialGradient id="wpt-st"><stop offset="0" stop-color="#fff3c4"/><stop offset=".5" stop-color="#ffd36b"/><stop offset="1" stop-color="#e0a83a"/></radialGradient></defs>
+    <rect x="18" y="45" width="4" height="7" rx=".8" fill="url(#wpt-k)"/>${tiers}
+    <path d="M14.5 17.5 Q20 21 25.5 16.8 M10.5 28.5 Q20 33.5 29.5 27.5 M6.5 40 Q20 46 33.5 39" fill="none" stroke="#f3d27a" stroke-width=".5" opacity=".55"/>
+    <path class="star" d="M20.00 1.00 L21.06 3.74 L23.99 3.90 L21.71 5.76 L22.47 8.60 L20.00 7.00 L17.53 8.60 L18.29 5.76 L16.01 3.90 L18.94 3.74 Z" fill="url(#wpt-st)" stroke="#c98d22" stroke-width=".3" stroke-linejoin="round"/>${orn}</svg>`);
 }
 function holidayBanner() {
   const h = holToday(); if (!h || localStorage.getItem(holKey())) return '';

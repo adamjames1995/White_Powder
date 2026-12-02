@@ -519,6 +519,7 @@ function driveChip(r) {
 function renderHome() {
   if (sortActive) return; // don't redraw under a card that's being dragged
   if ((location.hash || '#/').split('/')[1]) return; // background updates must not paint home over another page
+  if (state.data) tuneEverything();
   if (!state.data) {
     app.innerHTML = state.error
       ? `<div class="pad"><p class="err">Couldn't load the forecast.</p><p class="small muted">${esc(state.error)}</p><button class="btn" onclick="location.reload()">Try again</button></div>`
@@ -916,6 +917,7 @@ function snowStrip(history, days, l24, scaleMax, labels, compact) {
 }
 
 function renderResort(r) {
+  if (state.data?.[r.id]) applyTuning(r.id, state.data[r.id]);
   const d = state.data?.[r.id];
   if (!d) { renderHome(); return; }
   const s = d.summit, b = d.base;
@@ -970,6 +972,7 @@ function renderResort(r) {
       <div class="card flat"><div class="camwrap" id="cams"><p class="small muted">Loading cams…</p></div></div>
     </section>
 
+    ${accuracyCard(r)}
     <section id="sec-weather" class="dsec">
       <div class="dsec-h"><h2>Weather</h2></div>
       <div class="card flat">
@@ -1022,6 +1025,7 @@ function renderResort(r) {
     if (rep) rep.innerHTML = reportHtml(r, s);
   });
   loadCams(r);
+  fillAccuracy(r);
   loadFoodSection(r);
   loadStatus(r).then((st) => {
     const el = document.getElementById('status-d');
@@ -3159,6 +3163,77 @@ async function postSub(body) {
   return r.json();
 }
 
+// ---------- forecast accuracy: grade recent forecasts against the mountain's SNOTEL station ----------
+// /api/forecast?verify compares what was forecast 1 and 3 days ahead with what the station measured (last 21 days).
+// Optional "tune" mode scales future snowfall by each mountain's track record (only with enough storms to learn from).
+const CALIB_KEY = 'wp:calib:v1', TUNE_KEY = 'wp:tune:v1';
+const calibAll = () => { try { return JSON.parse(localStorage.getItem(CALIB_KEY) || '{}'); } catch { return {}; } };
+const tuneOn = () => localStorage.getItem(TUNE_KEY) === '1';
+function calibFactor(v) {
+  // forecast water vs measured water, 1 day ahead; needs ≥3 real storm days and ≥1.5" of measured water
+  if (!v || v.wetDays < 3 || !(v.totals?.obsWater >= 1.5) || !(v.totals?.fWater1 > 0)) return null;
+  return Math.min(1.3, Math.max(0.6, v.totals.obsWater / v.totals.fWater1));
+}
+async function loadAccuracy(r, force) {
+  if (!r.snotel?.triplet) return null;
+  const all = calibAll(), cur = all[r.id];
+  if (!force && cur && Date.now() - cur.at < 12 * 3600e3) return cur.v;
+  const v = await getJSON(`/api/forecast?verify=1&lat=${r.lat}&lon=${r.lon}&elev=${Math.round(r.baseFt / 3.28084)}&snotel=${encodeURIComponent(r.snotel.triplet)}&days=21`).catch(() => null);
+  if (v && !v.error) { all[r.id] = { at: Date.now(), v }; try { localStorage.setItem(CALIB_KEY, JSON.stringify(all)); } catch {} }
+  return v && !v.error ? v : cur?.v || null;
+}
+/** Scale future snow by the mountain's factor (when tuning is on). Idempotent: keeps the raw numbers in d.raw. */
+function applyTuning(id, data) {
+  const f = tuneOn() ? calibFactor(calibAll()[id]?.v) : null;
+  for (const lvl of ['base', 'mid', 'summit']) for (const d of data?.[lvl]?.days || []) {
+    d.raw ||= { snow: d.snow, min: d.min, max: d.max, liquidIn: d.liquidIn };
+    const k = f || 1;
+    d.snow = d.raw.snow * k; d.min = d.raw.min * k; d.max = d.raw.max * k; d.liquidIn = d.raw.liquidIn * k; d.tuned = f ? k : null;
+  }
+}
+function tuneEverything() { for (const id of Object.keys(state.data || {})) applyTuning(id, state.data[id]); }
+function accuracyText(v) {
+  if (!v) return '';
+  const pct = v.totals.fWater1 > 0 && v.totals.obsWater > 0 ? Math.round((v.totals.fWater1 / v.totals.obsWater - 1) * 100) : null;
+  const bias = pct == null ? '' : Math.abs(pct) < 10 ? 'amounts were on target' : `amounts ran ${Math.abs(pct)}% ${pct > 0 ? 'high' : 'low'}`;
+  const caught = v.wetDays ? `${Math.round(v.hitRate1 * v.wetDays / 100)}/${v.wetDays} storm days called a day ahead` : 'no storms to grade yet';
+  return `${caught}${v.falseAlarm1 ? ` · ${v.falseAlarm1}% false alarms` : ''}${bias ? ` · ${bias}` : ''}`;
+}
+function accuracyCard(r) {
+  if (!r.snotel?.triplet) return '';
+  return `<section class="dsec" id="sec-acc"><h2>Forecast accuracy</h2><div class="card pad acc-card" id="acc-${r.id}"><span class="small muted">Grading the last 3 weeks…</span></div></section>`;
+}
+async function fillAccuracy(r) {
+  const box = document.getElementById(`acc-${r.id}`); if (!box) return;
+  const v = await loadAccuracy(r);
+  if (!box.isConnected) return;
+  if (!v) { box.innerHTML = '<span class="small muted">Couldn\'t grade forecasts right now.</span>'; return; }
+  const f = calibFactor(v), t = v.totals;
+  const grade = !v.wetDays ? '—' : v.hitRate1 >= 90 && (v.falseAlarm1 || 0) <= 15 && Math.abs(t.fWater1 / Math.max(t.obsWater, .01) - 1) < .25 ? 'A' : v.hitRate1 >= 75 ? 'B' : 'C';
+  box.innerHTML = `<div class="acc-top"><span class="acc-grade g${grade}">${grade}</span><div><b>Last ${v.days} days vs ${esc(r.snotel.name || 'SNOTEL')}</b><span class="small muted">${esc(accuracyText(v))}</span></div></div>
+    <div class="acc-grid">
+      <div><i>Storm days caught</i><b>${v.wetDays ? `${v.hitRate1}%` : '—'}</b><small>1 day ahead · ${v.hitRate3 ?? '—'}% 3 days</small></div>
+      <div><i>False alarms</i><b>${v.falseAlarm1 ?? 0}%</b><small>1 day ahead · ${v.falseAlarm3 ?? 0}% 3 days</small></div>
+      <div><i>Water forecast</i><b>${t.fWater1}″</b><small>measured ${t.obsWater}″</small></div>
+      <div><i>Typical daily miss</i><b>${v.maeWater1}″</b><small>water · ${v.maeWater3}″ 3 days out</small></div>
+    </div>
+    <p class="small muted" style="margin:8px 0 0">${f ? (tuneOn() ? `Tuned: snowfall here is scaled ×${f.toFixed(2)} from this record.` : `Tuning would scale snowfall ×${f.toFixed(2)} here. Turn it on in Settings → Forecast accuracy.`) : 'Not enough storms yet to tune this mountain.'} Snow gauges under-catch wind-blown snow, so “high” can partly be the gauge.</p>`;
+}
+function accuracySettings() {
+  const list = RESORTS.filter((r) => FAVS.has(r.id) && r.snotel?.triplet);
+  return `<h3>Forecast accuracy</h3><div class="card pad acc-set">
+    <label class="opt"><input type="checkbox" id="tune" ${tuneOn() ? 'checked' : ''}/> Tune forecasts to each mountain's track record</label>
+    <p class="small muted" style="margin:4px 0 10px">Compares the last 3 weeks of forecasts with what the mountain's snow station measured, then scales future snowfall up or down (×0.6–1.3). Only mountains with at least 3 storms get tuned.</p>
+    ${list.map((r) => `<div class="acc-row" id="accs-${r.id}"><b>${esc(r.name)}</b><span class="small muted">grading…</span></div>`).join('') || '<p class="small muted">None of your favorites has a snow station to grade against.</p>'}</div>`;
+}
+async function fillAccuracySettings() {
+  for (const r of RESORTS.filter((x) => FAVS.has(x.id) && x.snotel?.triplet)) {
+    const v = await loadAccuracy(r); const row = document.getElementById(`accs-${r.id}`); if (!row) return;
+    const f = calibFactor(v);
+    row.querySelector('span').textContent = v ? `${accuracyText(v)}${f ? ` · tune ×${f.toFixed(2)}` : ''}` : 'couldn\'t grade';
+  }
+}
+
 // ---------- profile photo: Google photo, selfie, upload, or your rider's head ----------
 const PHOTO_KEY = 'wp:photo:v1';
 const getPhoto = () => { try { return JSON.parse(localStorage.getItem(PHOTO_KEY) || 'null'); } catch { return null; } };
@@ -3321,6 +3396,7 @@ async function renderSettings() {
     <a class="back" href="#/">‹ Back</a>
     <h1 class="title">Settings</h1>
     <section class="section stack" id="set-acct">${accountCard()}</section>
+    <section class="section stack" id="set-acc">${accuracySettings()}</section>
     <section class="section stack">
       <h3>Your rider</h3>
       <div class="card pad set-rider">${myAv() ? riderCard(myAv(), aiMe().name) : '<p class="small muted" style="margin:0">No rider yet. Build one and your ski squad will see it on the map.</p>'}
@@ -3380,6 +3456,12 @@ async function renderSettings() {
   }));
   document.getElementById('set-av')?.addEventListener('click', () => openAvatarBuilder(() => renderSettings()));
   bindAccountCard(() => renderSettings());
+  fillAccuracySettings();
+  document.getElementById('tune')?.addEventListener('change', async (e) => {
+    try { localStorage.setItem(TUNE_KEY, e.target.checked ? '1' : '0'); } catch {}
+    if (e.target.checked) for (const x of RESORTS.filter((y) => FAVS.has(y.id))) await loadAccuracy(x);
+    tuneEverything(); miniToast(e.target.checked ? 'Forecasts tuned to each mountain' : 'Showing raw model forecasts');
+  });
   document.getElementById('cam-auto')?.addEventListener('change', (e) => { try { localStorage.setItem(CAM_AUTO_KEY, e.target.checked ? '1' : '0'); } catch {} msg(e.target.checked ? 'Cams will auto-play.' : 'Cams will wait for a tap.'); });
 
   document.getElementById('enable')?.addEventListener('click', async (e) => {

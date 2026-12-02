@@ -27,6 +27,78 @@
   <link rel="preload" as="image" href="/icons/ikon-word.png" />
 </head>
 <body>
+  <!-- Cold-start splash: a skier carves down the mountain toward you and blasts past. Only on a fresh launch
+       (resuming from the background never reloads the page; same-session reloads are skipped too). -->
+  <div id="splash" aria-hidden="true"><canvas id="splash-c"></canvas><img src="/icons/wordmark.png?v=2" alt="" id="splash-word" /></div>
+  <script>
+  (function () {
+    var el = document.getElementById('splash');
+    var skip = false;
+    try { skip = sessionStorage.getItem('wp:splashed') === '1' || matchMedia('(prefers-reduced-motion: reduce)').matches; sessionStorage.setItem('wp:splashed', '1'); } catch (e) {}
+    if (skip) { el.remove(); return; }
+    var c = document.getElementById('splash-c'), g = c.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    var W = innerWidth, H = innerHeight; c.width = W * dpr; c.height = H * dpr; g.scale(dpr, dpr);
+    var T = 2300 * (window.__splashSlow || 1), t0 = performance.now(), parts = [], done = false;
+    // skier path: top of the peak → linked S-turns getting closer → sweeps past the camera off the right edge
+    var P = [[.55, .31, .16], [.42, .41, .24], [.60, .52, .36], [.36, .64, .56], [.60, .78, .95], [1.35, 1.02, 2.8]];
+    function lerp(a, b, k) { return a + (b - a) * k; }
+    function at(u) { // Catmull-Rom through P
+      var n = P.length - 1, f = Math.min(n - 1e-6, u * n), i = Math.floor(f), k = f - i;
+      var p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(n, i + 2)];
+      function cr(j) { return .5 * ((2 * p1[j]) + (-p0[j] + p2[j]) * k + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * k * k + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * k * k * k); }
+      return [cr(0) * W, cr(1) * H, cr(2)];
+    }
+    function ease(x) { return x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+    function mountains() {
+      var sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0b1d3a'); sky.addColorStop(.55, '#2f6fb3'); sky.addColorStop(1, '#bfe0ff');
+      g.fillStyle = sky; g.fillRect(0, 0, W, H);
+      function ridge(pts, fill) { g.beginPath(); g.moveTo(0, H); pts.forEach(function (p) { g.lineTo(p[0] * W, p[1] * H); }); g.lineTo(W, H); g.closePath(); g.fillStyle = fill; g.fill(); }
+      ridge([[0, .52], [.18, .36], [.3, .44], [.47, .27], [.56, .24], [.68, .36], [.82, .3], [1, .46]], '#5d86b5');
+      g.beginPath(); [[.4, .33], [.47, .27], [.56, .24], [.62, .3], [.58, .31], [.52, .29], [.46, .32]].forEach(function (p, i) { g[i ? 'lineTo' : 'moveTo'](p[0] * W, p[1] * H); }); g.closePath(); g.fillStyle = '#eef6ff'; g.fill();
+      var snow = g.createLinearGradient(0, .3 * H, 0, H); snow.addColorStop(0, '#dce9f8'); snow.addColorStop(1, '#c9dcf0');
+      ridge([[0, .62], [.2, .5], [.38, .42], [.55, .3], [.7, .44], [.88, .52], [1, .6]], snow);
+    }
+    function skier(x, y, s, ang, lean) {
+      g.save(); g.globalAlpha = .25; g.fillStyle = '#4a6a8f'; g.beginPath(); g.ellipse(x + 6 * s, y + 8 * s, 40 * s, 7 * s, 0, 0, Math.PI * 2); g.fill(); g.restore();
+      g.save(); g.translate(x, y); g.rotate(ang * .35); g.scale(s, s);
+      g.lineCap = 'round';
+      g.strokeStyle = '#1f2937'; g.lineWidth = 5; g.beginPath(); g.moveTo(-34, 4); g.lineTo(34, -2); g.moveTo(-30, 12); g.lineTo(38, 6); g.stroke(); // skis
+      g.rotate(lean);
+      g.strokeStyle = '#1d3557'; g.lineWidth = 10; g.beginPath(); g.moveTo(-4, 2); g.lineTo(-8, -22); g.moveTo(6, 6); g.lineTo(4, -22); g.stroke(); // legs
+      g.fillStyle = '#e63946'; g.beginPath(); g.ellipse(-2, -40, 15, 20, -.2, 0, Math.PI * 2); g.fill(); // jacket
+      g.strokeStyle = '#e63946'; g.lineWidth = 8; g.beginPath(); g.moveTo(-10, -48); g.lineTo(-26, -26); g.moveTo(8, -46); g.lineTo(24, -30); g.stroke(); // arms
+      g.strokeStyle = '#9ca3af'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(-26, -26); g.lineTo(-40, 8); g.moveTo(24, -30); g.lineTo(40, 4); g.stroke(); // poles
+      g.fillStyle = '#f6d3b3'; g.beginPath(); g.arc(-4, -66, 10, 0, Math.PI * 2); g.fill(); // face
+      g.fillStyle = '#f5f5f2'; g.beginPath(); g.arc(-4, -69, 11, Math.PI, 0); g.fill(); // helmet
+      g.fillStyle = '#ffb703'; g.fillRect(-14, -69, 18, 6); // goggles
+      g.restore();
+    }
+    var last = null;
+    function frame(now) {
+      if (done) return;
+      var raw = Math.min(1, (now - t0) / T), u = ease(Math.min(1, raw / .92));
+      var p = at(u), q = at(Math.min(1, u + .01)), ang = Math.atan2(q[1] - p[1], q[0] - p[0]);
+      var turn = last ? Math.abs(ang - last) : 0; last = ang;
+      mountains();
+      // powder spray: thrown off the downhill edge, heavier mid-turn, huge as it passes the camera
+      var close = Math.max(0, p[2] - .7), n = 2 + Math.round(turn * 140) + Math.round(close * 18);
+      for (var i = 0; i < n; i++) parts.push({ x: p[0] + (Math.random() - .5) * 30 * p[2], y: p[1] + 8 * p[2], vx: -Math.cos(ang) * (1 + Math.random() * 3) * p[2] + (Math.random() - .5) * 2 * p[2], vy: -(1.5 + Math.random() * 4) * p[2], r: (2 + Math.random() * 5) * p[2] * (1 + close), a: .95, life: 1 });
+      for (var j = parts.length - 1; j >= 0; j--) {
+        var s = parts[j]; s.x += s.vx; s.y += s.vy; s.vy += .12 * (s.r / 6); s.vx *= .98; s.life -= .018; s.r *= 1.012;
+        if (s.life <= 0) { parts.splice(j, 1); continue; }
+        var al = Math.max(0, s.life); g.globalAlpha = al * .5; g.fillStyle = '#9fbadb'; g.beginPath(); g.arc(s.x + s.r * .25, s.y + s.r * .3, s.r, 0, Math.PI * 2); g.fill(); g.globalAlpha = al * .95; g.fillStyle = '#ffffff'; g.beginPath(); g.arc(s.x, s.y, s.r, 0, Math.PI * 2); g.fill();
+      }
+      g.globalAlpha = 1;
+      if (raw < .97) skier(p[0], p[1], p[2], ang, Math.sin(u * Math.PI * 4) * .35);
+      if (raw >= 1) { finish(); return; }
+      requestAnimationFrame(frame);
+    }
+    function finish() { if (done) return; done = true; el.classList.add('out'); setTimeout(function () { el.remove(); }, 420); }
+    el.addEventListener('click', finish);
+    setTimeout(finish, T + 1500 * (window.__splashSlow || 1)); // never block the app
+    requestAnimationFrame(frame);
+  })();
+  </script>
   <header class="topbar">
     <a href="#/" class="brand" aria-label="White Powder Ski Forecast — home">
       <img src="/icons/mark.png?v=2" alt="" class="brand-mark" />

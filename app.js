@@ -1,6 +1,7 @@
 import { loadSkiArea, dist } from '/lib/skiarea.js';
 import { DayTracker } from '/lib/track.js';
 import * as acct from '/lib/account.js';
+import { snowQuality, windHolds, crowdLevel, powderScore, stormTimeline } from '/lib/insights.js';
 import { AV, ACC, HOLIDAY_ACC, holidaysOn, accLabel, DEFAULT_AV, randomAvatar, encodeAv, decodeAv, normAv, palette3d, avatarSvg, avTitle, avMove, avGnar, avRide } from '/lib/avatar.js';
 import { plan, feedFor, LEVELS as AI_LEVELS, SNOW } from '/lib/plan.js';
 import { setDriveUnits, stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
@@ -356,7 +357,7 @@ function adoptExtra(id) {
 
 // ---------- sorting ----------
 const SORT_KEY = 'wp:sort:v1';
-const SORTS = { order: 'My order', drive: 'Closest drive', depth: 'Deepest base', recent: 'Most new snow (72 h)', best: 'Best snow per drive hour' };
+const SORTS = { order: 'My order', score: 'Powder Score (next 3 days)', drive: 'Closest drive', depth: 'Deepest base', recent: 'Most new snow (72 h)', best: 'Best snow per drive hour' };
 const SORT_SHORT = { order: 'My order', drive: 'Closest', depth: 'Deepest', recent: 'New snow', best: 'Best for drive' };
 const getSort = () => { const v = localStorage.getItem(SORT_KEY); return SORTS[v] ? v : 'order'; };
 const HOME_KEY = 'wp:home:v1';
@@ -376,6 +377,75 @@ function recentOf(r) {
   return s?.current?.modeled72In ?? null;
 }
 const driveOf = (r) => driveCache.get(r.id)?.min ?? null;
+
+// ---------- Powder Score, crowds, snow quality, wind holds, storm timeline (lib/insights.js) ----------
+function dayInsight(r, i) {
+  const d = state.data?.[r.id], lv = d?.[getLevel()]; if (!lv?.days?.[i]) return null;
+  const days = lv.days, hist = lv.history || [];
+  const before = (k) => (k >= 0 ? days[k]?.snow || 0 : hist[hist.length + k]?.snow || 0);
+  const day = days[i], summitDay = d.summit?.days?.[i];
+  const st = statusCache.get(r.id)?.data;
+  const waits = i === 0 && st?.hasWaits ? (st.lifts || []).map((l) => l.wait).filter(Number.isFinite) : [];
+  const crowd = crowdLevel(day.date, { recentSnowIn: before(i - 1) + before(i - 2), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
+  const ps = powderScore({ days, i, history: hist, summitDay, resortId: r.id, driveMin: driveOf(r), crowd });
+  return ps && { ...ps, crowd, date: day.date };
+}
+/** Best of the next 3 skiable days (today only counts until 2 pm). */
+function bestDay(r) {
+  const start = new Date().getHours() >= 14 ? 1 : 0;
+  let best = null;
+  for (let i = start; i < start + 3; i++) { const x = dayInsight(r, i); if (x && (!best || x.score > best.score)) best = x; }
+  return best;
+}
+const scoreCls = (s) => (s >= 80 ? 'epic' : s >= 65 ? 'great' : s >= 50 ? 'good' : s >= 35 ? 'fair' : 'meh');
+const dayName = (date) => { const t = todayIso(); if (date === t) return 'Today'; const d = new Date(`${date}T12:00`); const tm = new Date(); tm.setDate(tm.getDate() + 1); return date === tm.toISOString().slice(0, 10) ? 'Tmrw' : d.toLocaleDateString('en-US', { weekday: 'short' }); };
+function scoreChip(r) {
+  const b = bestDay(r); if (!b) return '';
+  return `<span class="pscore ${scoreCls(b.score)}" title="Powder Score — best of the next 3 days"><b>${b.score}</b><i>${dayName(b.date)}</i></span>`;
+}
+function plannerSection(r) {
+  const d = state.data?.[r.id]; if (!d?.[getLevel()]?.days?.length) return '';
+  const n = Math.min(5, d[getLevel()].days.length), ins = Array.from({ length: n }, (_, i) => dayInsight(r, i)).filter(Boolean);
+  if (!ins.length) return '';
+  const best = ins.reduce((a, b) => (b.score > a.score ? b : a));
+  return `<section class="dsec" id="sec-plan"><h2>When to go</h2>
+    <div class="card pad">
+      <div class="ps-row">${ins.map((x, k) => `<button class="ps-day ${x === best ? 'best' : ''}" data-psi="${k}">
+        <span class="ps-dn">${dayName(x.date)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
+        <span class="ps-q">${esc(x.quality?.label || '')}</span><span class="ps-c c-${x.crowd.label.toLowerCase()}">${x.crowd.label}</span></button>`).join('')}</div>
+      <div class="ps-why" id="ps-why"></div>
+      <p class="small muted" style="margin:8px 0 0">Powder Score blends fresh snow, snow quality, wind holds, temperature, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
+    </div>
+    <h3 class="dsub2">Storm timeline · next 72 h</h3><div class="card pad" id="storm-${r.id}">${stormHtml(r)}</div>
+    <h3 class="dsub2">Wind holds</h3><div class="card pad">${windHtml(r)}</div>
+  </section>`;
+}
+function whyHtml(x) {
+  return `<div class="ps-why-in"><b>${dayName(x.date)} · ${x.score} ${x.label}</b>${x.parts.map(([k, v, t]) => `<div class="ps-part"><span>${esc(k)}</span><span class="small muted">${esc(t)}</span><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${v}</b></div>`).join('')}
+    ${x.quality ? `<p class="small muted" style="margin:6px 0 0">${esc(x.quality.label)}: ${esc(x.quality.detail)}.</p>` : ''}</div>`;
+}
+const hr12 = (t) => { const h = +t.slice(11, 13); return `${((h + 11) % 12) + 1}${h < 12 ? 'a' : 'p'}`; };
+const whenTxt = (t) => `${dayName(t.slice(0, 10))} ${hr12(t)}`;
+function stormHtml(r) {
+  const hours = state.data?.[r.id]?.base?.hours || state.data?.[r.id]?.[getLevel()]?.hours;
+  const tl = stormTimeline(hours, r.id);
+  if (!tl) return '<p class="small muted">Hourly detail loads with the next forecast refresh.</p>';
+  const W = 330, Hh = 70, bw = W / hours.length, maxR = Math.max(.6, ...hours.map((h) => h[1] || 0));
+  const bars = hours.map((h, k) => { const v = h[1] || 0, rainy = (h[5] || 0) > .3 && (h[6] || 0) > .01, hgt = Math.max(v > 0 || rainy ? 2 : 0, (rainy && !v ? .15 : v / maxR) * (Hh - 14));
+    return hgt ? `<rect x="${(k * bw).toFixed(1)}" y="${(Hh - hgt).toFixed(1)}" width="${Math.max(1, bw - .6).toFixed(1)}" height="${hgt.toFixed(1)}" rx="1" fill="${rainy ? 'var(--mixed)' : 'var(--snow)'}"/>` : ''; }).join('');
+  const ticks = hours.map((h, k) => (+h[0].slice(11, 13) === 0 ? `<line x1="${k * bw}" x2="${k * bw}" y1="0" y2="${Hh}" stroke="rgba(127,127,127,.35)" stroke-dasharray="2 3"/><text x="${k * bw + 3}" y="10" font-size="9" fill="currentColor" opacity=".6">${dayName(h[0].slice(0, 10))}</text>` : '')).join('');
+  const svg = `<svg class="storm-svg" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">${ticks}${bars}</svg>`;
+  if (tl.none) return `${svg}<p class="small muted" style="margin:6px 0 0">No snow in the next 72 hours.</p>`;
+  const sl = Number.isFinite(tl.rainLine) ? ` · snow level as low as ${Math.round(tl.rainLine / 100) * 100}′` : '';
+  return `${svg}<div class="storm-sum"><span><i>Starts</i><b>${whenTxt(tl.start)}</b></span><span><i>Heaviest</i><b>${whenTxt(tl.peak.t)}</b><small>${tl.peak.rate.toFixed(1)}″/hr</small></span><span><i>Ends</i><b>${whenTxt(tl.end)}</b></span><span><i>Total</i><b>${tl.total.toFixed(1)}″</b></span></div>
+    <p class="small" style="margin:8px 0 0">${tl.pass ? `🚗 ${esc(tl.pass[0])}: ${tl.closure ? `<b class="warn-t">closures possible from ${whenTxt(tl.closure)}</b>` : tl.chains ? `<b class="warn-t">chain controls likely from ${whenTxt(tl.chains)}</b>` : 'roads look fine'}` : ''}<span class="muted">${sl}</span></p>`;
+}
+function windHtml(r) {
+  const d = state.data?.[r.id]; const out = [];
+  for (let i = 0; i < 3; i++) { const sd = d?.summit?.days?.[i]; if (!sd) continue; const w = windHolds(r.id, sd);
+    out.push(`<div class="wh-day"><b>${dayName(sd.date)}</b><span class="small muted">gusts ~${w.gust ?? '–'} mph up top</span>${w.lifts.length ? w.lifts.map((l) => `<span class="wh-lift ${l.odds}">${esc(l.name)} · ${l.odds}</span>`).join('') : '<span class="wh-lift ok">No holds expected</span>'}</div>`); }
+  return out.join('') + '<p class="small muted" style="margin:6px 0 0">Based on summit gusts 9a–3p and each lift\'s typical wind limit.</p>';
+}
 // Snow worth driving for: fresh snow counts most, base depth a little, divided by hours behind the wheel (min 1 h).
 function bestScore(r) {
   const fresh = recentOf(r) || 0, depth = depthOf(r) || 0, min = driveOf(r);
@@ -385,7 +455,7 @@ function bestScore(r) {
 function sortList(list) {
   const k = getSort();
   if (k === 'order') return list;
-  const val = { drive: (r) => (driveOf(r) == null ? null : -driveOf(r)), depth: depthOf, recent: recentOf, best: bestScore }[k];
+  const val = { drive: (r) => (driveOf(r) == null ? null : -driveOf(r)), depth: depthOf, recent: recentOf, best: bestScore, score: (r) => bestDay(r)?.score ?? null }[k];
   return [...list].sort((a, b) => {
     const x = val(a), y = val(b);
     if (x == null && y == null) return 0;
@@ -694,7 +764,7 @@ function renderHome() {
             <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : ''}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
           </div>
-          <div class="rc-side">${star}${tempTrio(r)}${pow}</div>
+          <div class="rc-side">${star}${scoreChip(r)}${tempTrio(r)}${pow}</div>
         </div>
         <div class="scroller compact" data-strip="${r.id}"></div>
       </a></div>`;
@@ -1149,6 +1219,7 @@ function renderResort(r) {
       <div class="card flat"><div class="camwrap" id="cams"><p class="small muted">Loading cams…</p></div></div>
     </section>
 
+    ${plannerSection(r)}
     ${accuracyCard(r)}
     <section id="sec-weather" class="dsec">
       <div class="dsec-h"><h2>Weather</h2></div>
@@ -1203,6 +1274,11 @@ function renderResort(r) {
   });
   loadCams(r);
   fillAccuracy(r);
+  document.querySelectorAll('[data-psi]').forEach((b) => b.addEventListener('click', () => {
+    const x = dayInsight(r, Number(b.dataset.psi)), box = document.getElementById('ps-why'); if (!x || !box) return;
+    const open = b.classList.contains('on'); document.querySelectorAll('[data-psi]').forEach((y) => y.classList.remove('on'));
+    if (open) { box.innerHTML = ''; return; } b.classList.add('on'); box.innerHTML = whyHtml(x);
+  }));
   loadFoodSection(r);
   loadStatus(r).then((st) => {
     const el = document.getElementById('status-d');

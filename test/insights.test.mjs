@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { snowQuality, windHolds, crowdLevel, powderScore, stormTimeline } from '../lib/insights.js';
+
+test('snow quality from ratio and freeze–thaw', () => {
+  assert.equal(snowQuality({ snow: 10, liquidIn: 0.5 }).key, 'blower');
+  assert.equal(snowQuality({ snow: 8, liquidIn: 1 }).key, 'dense');
+  assert.equal(snowQuality({ snow: 0, liquidIn: 0, hiF: 45, loF: 25 }).key, 'corn');
+  assert.equal(snowQuality({ snow: 0, liquidIn: 0, hiF: 30, loF: 18 }, [{ rainIn: 0.4 }]).key, 'ice');
+});
+test('wind holds flag exposed lifts', () => {
+  const w = windHolds('palisades', { dayGustMph: 58 });
+  assert.ok(w.lifts.find((l) => l.name === 'KT-22' && l.odds === 'likely'));
+  assert.equal(windHolds('palisades', { dayGustMph: 20 }).lifts.length, 0);
+});
+test('crowds: Saturday powder day in Christmas week is packed; Tuesday is quiet', () => {
+  assert.equal(crowdLevel('2026-12-26', { recentSnowIn: 10 }).label, 'Packed');
+  assert.equal(crowdLevel('2027-01-12').label, 'Quiet');
+});
+test('powder score rewards fresh light snow, penalizes wind and long drives', () => {
+  const days = [{ snow: 2, liquidIn: .2, hiF: 28, loF: 18 }, { snow: 14, liquidIn: .8, hiF: 26, loF: 15 }];
+  const a = powderScore({ days, i: 1, summitDay: { dayGustMph: 20 }, resortId: 'kirkwood', driveMin: 180 });
+  const b = powderScore({ days, i: 1, summitDay: { dayGustMph: 70 }, resortId: 'kirkwood', driveMin: 420 });
+  assert.ok(a.score > b.score && a.score >= 65, `${a.score} vs ${b.score}`);
+});
+test('storm timeline finds start, peak and chain risk', () => {
+  const hours = Array.from({ length: 72 }, (_, k) => [`2026-12-04T${String(k % 24).padStart(2, '0')}:00`, k >= 10 && k < 20 ? 0.8 : 0, 25, 30, 5000, 0, k >= 10 && k < 20 ? .07 : 0]);
+  const s = stormTimeline(hours, 'palisades');
+  assert.equal(s.start, hours[10][0]); assert.ok(s.total > 7); assert.ok(s.chains);
+});

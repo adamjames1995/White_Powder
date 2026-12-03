@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Haptic test · White Powder</title>
 <style>
+  html, body { overscroll-behavior: none; }
   body { margin: 0; font: 16px -apple-system, system-ui, sans-serif; background: #161615; color: #eee; padding: 20px 16px 120px; }
   h1 { font-size: 20px; } p { color: #aaa; font-size: 14px; }
   .t { position: relative; margin: 14px 0; padding: 18px 16px; border-radius: 14px; background: #24242a; border: 1px solid #333; }
@@ -19,13 +20,15 @@
 <h1>Haptic test</h1>
 <p>Try each box on your iPhone and note which ones you feel. iOS: <span id="ios"></span></p>
 
-<div class="t"><b>A · Tap</b><span>A tap on an invisible native switch (what the tabs use now).</span><input type="checkbox" switch class="hap"></div>
+<div class="t" id="rel" style="height:140px;touch-action:none"><b>D · Press here, drag down, release</b><span>No switch under the finger; code clicks a hidden switch when you let go.</span></div>
 
 <div class="t" id="pull"><div><b>B · Press here, then drag straight down</b><span>The finger lands on an invisible switch; the code toggles it again when you drag past 60 px and when you let go.</span></div><input type="checkbox" switch class="hap" id="pullsw" style="pointer-events:auto"></div>
 
+<div class="t"><b>A · Tap</b><span>A tap on an invisible native switch (what the tabs use now).</span><input type="checkbox" switch class="hap"></div>
+
+
 <div class="t"><b>C · Drag sideways across this switch</b><span>A visible native switch: slide its knob left/right without lifting.</span><div style="margin-top:10px"><input type="checkbox" switch style="transform:scale(1.6);transform-origin:left center"></div></div>
 
-<div class="t" id="rel"><b>D · Press, drag down, release</b><span>No switch under the finger; code clicks a hidden switch on release (touchend).</span></div>
 <label id="hidl" style="display:none"><input type="checkbox" switch></label>
 
 <p id="log"></p>

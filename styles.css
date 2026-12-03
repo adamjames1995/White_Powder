@@ -1484,3 +1484,14 @@ html[data-theme="light"] .sky .cl { background: rgba(120,135,155,.12); } html[da
 .dtitle > :not(.sky):not(.flakes) { position: relative; z-index: 1; }
 /* Long Epic/Ikon lists: the browser skips layout + paint for cards that are off screen */
 #app > .swc { content-visibility: auto; contain-intrinsic-size: auto 195px; }
+/* stronger, readable cloud + fog backdrops (they disappeared on phones) */
+.sky.cloudy { background: linear-gradient(180deg, rgba(160,172,190,.20), rgba(160,172,190,.06) 60%, transparent); }
+.sky.cloudy .cl, .sky.partly .cl { background: rgba(215,224,236,.30); filter: blur(1.5px); }
+.sky .cl { width: 110px; height: 28px; } .sky .cl::before { width: 48px; height: 44px; left: 18px; top: -22px; } .sky .cl::after { width: 40px; height: 34px; left: 56px; top: -14px; }
+.sky.fog { background: linear-gradient(180deg, rgba(200,210,222,.22), rgba(200,210,222,.12)); }
+.sky .fogb { background: rgba(225,232,242,.30); height: 54px; filter: blur(12px); }
+.wxmini.sky-fog, .wxmini.sky-cloudy { color: #c7d0dc; font-weight: 600; } .wxmini.sky-partly { color: #fcd77a; font-weight: 600; }
+html[data-theme="light"] .wxmini.sky-fog, html[data-theme="light"] .wxmini.sky-cloudy { color: #556070; } html[data-theme="light"] .wxmini.sky-partly { color: #a16207; }
+.sky.fog { background: linear-gradient(180deg, rgba(200,210,222,.15), rgba(200,210,222,.07)); }
+.sky .fogb { background: rgba(225,232,242,.22); }
+.sky.cloudy .cl, .sky.partly .cl { background: rgba(215,224,236,.22); }

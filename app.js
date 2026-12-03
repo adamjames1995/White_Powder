@@ -828,7 +828,7 @@ function renderHome() {
           ${badge(r, 'sm')}
           <div class="rc-title">
             <h2><span class="rc-name">${esc(r.name)}</span>${passChip(r)}</h2>
-            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : bluebirdChip(s)}</div>
+            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : bluebirdChip(s) || skyChip(skyNow(s))}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
             ${scoreChip(r)}
           </div>
@@ -978,6 +978,8 @@ function skyNow(s) {
   if (c.cloudPct <= 60) return day ? 'partly' : 'cloudy';
   return 'cloudy';
 }
+const SKY_CHIP = { fog: ['🌫️', 'Fog'], cloudy: ['☁️', 'Cloudy'], partly: ['⛅', 'Partly sunny'] };
+const skyChip = (k) => (SKY_CHIP[k] ? ` · <span class="wxmini sky-${k}" title="${SKY_CHIP[k][1]} now">${SKY_CHIP[k][0]} ${SKY_CHIP[k][1] === 'Partly sunny' ? 'Partly' : SKY_CHIP[k][1]}</span>` : '');
 function skyFx(kind) {
   if (!kind) return '';
   const sun = kind === 'clear' || kind === 'partly' ? '<span class="sky-sun"></span>' : '';

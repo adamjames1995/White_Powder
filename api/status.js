@@ -180,12 +180,9 @@ export default async function handler(req, res) {
     let lifts;
     if (feed.type === 'mtnpowder') lifts = fromMtnpowder(JSON.parse(await get(`https://mtnpowder.com/feed/${feed.id}/lifts`, 'application/json')));
     else if (feed.type === 'json') lifts = fromJsonFeed(JSON.parse(await get(feed.url, 'application/json')), feed);
-    else {
-      // Vail's pages now reject server requests (Akamai error page). Use Liftie's public API for these resorts,
-      // falling back to the page itself in case it ever comes back.
-      try { lifts = fromLiftie(JSON.parse(await get(`https://liftie.info/api/resort/${encodeURIComponent(id)}`, 'application/json'))); }
-      catch (e1) { try { lifts = fromVailHtml(await get(feed.url, 'text/html')); } catch (e2) { e2.message = `liftie: ${e1.message}; page: ${e2.message}`; throw e2; } }
-    }
+    // Vail's pages currently answer server requests with an Akamai error page (and Liftie's API refuses us too),
+    // so these will report unavailable until that changes; the page's own summary count is used if it comes back.
+    else lifts = fromVailHtml(await get(feed.url, 'text/html'));
     if (!lifts.length) throw new Error('feed returned no lifts');
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
     const sum = summarize(lifts);
@@ -203,6 +200,7 @@ export default async function handler(req, res) {
     res.status(200).json({ found: true, id, url: feed.page || feed.url, ...sum, countOnly: !!lifts.countOnly, lastOpen: last, hours: lifts.hours || null, lifts: liftList, runs, hasWaits: liftList.some((l) => l.wait != null), source: 'resort lift-status feed', fetchedAt: new Date().toISOString(),
       ...(req.query.debug === 'runs' ? { liftKeys: lifts.liftKeys, runKeys: [...new Set((lifts.runsRaw || []).flatMap((o) => Object.keys(o)))], areaKeys: lifts.areaKeys, sample: (lifts.runsRaw || []).slice(0, 2) } : {}) });
   } catch (e) {
+    res.setHeader('Cache-Control', 's-maxage=120');
     res.status(req.query.debug ? 200 : 502).json({ error: e.message || String(e), url: feed.page || feed.url, ...(req.query.debug ? { snippet: e.snippet } : {}) });
   }
 }

@@ -557,6 +557,30 @@ addEventListener('resize', () => { const d = document.getElementById('homedock')
   document.addEventListener('touchcancel', end, { passive: true });
 })();
 const dropDock = () => document.getElementById('homedock')?.remove();
+// Minimal DOM patch: make `o` look like `n` while keeping every existing element that can be kept.
+// Mounted snow strips are skipped (mountStrips updates them); haptic switches added at runtime are left alone.
+function patchNode(o, n) {
+  if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) { o.replaceWith(n.cloneNode(true)); return; }
+  if (o.nodeType === 3) { if (o.data !== n.data) o.data = n.data; return; }
+  if (o.nodeType !== 1) return;
+  for (const a of [...o.attributes]) if (!n.hasAttribute(a.name) && a.name !== 'style' && !a.name.startsWith('data-')) o.removeAttribute(a.name);
+  for (const a of [...n.attributes]) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+  if (o.matches('.scroller[data-strip]') && o.dataset.mounted) return;
+  // children are matched by kind (tag + first class), so an element that exists at one elevation but not another
+  // (e.g. the falling-snow overlay) is inserted/removed without disturbing its siblings
+  const kind = (c) => (c.nodeType === 1 ? `${c.nodeName}.${c.classList[0] || ''}` : `#${c.nodeType}`);
+  const real = (c) => !(c.nodeType === 3 && !c.data.trim()) && c.nodeType !== 8; // ignore whitespace/comments
+  const oc = [...o.childNodes].filter((c) => real(c) && !(c.nodeType === 1 && c.matches('input.hap'))), nc = [...n.childNodes].filter(real);
+  const anchor = () => o.querySelector(':scope > input.hap');
+  let p = 0;
+  for (const c of nc) {
+    const k = kind(c);
+    let q = p; while (q < oc.length && kind(oc[q]) !== k) q++;
+    if (q < oc.length) { for (; p < q; p++) oc[p].remove(); patchNode(oc[p], c); p++; }
+    else o.insertBefore(c.cloneNode(true), oc[p] || anchor());
+  }
+  for (; p < oc.length; p++) oc[p].remove();
+}
 function morphHome(html) {
   const t = document.createElement('template'); t.innerHTML = html.trim();
   const sigOf = (el) => el.outerHTML;
@@ -566,13 +590,9 @@ function morphHome(html) {
     if (n.classList.contains('swc') && n.dataset.id) {
       const o = old.get(n.dataset.id); old.delete(n.dataset.id);
       if (o && o.dataset.sig === sigOf(n) && !o.classList.contains('removing')) return o;
-      if (o) { // card text changed: take the new card but keep the already-drawn snow strip (no re-draw / flash)
-        const sig = sigOf(n), os = o.querySelector('.scroller[data-strip]'), ns = n.querySelector('.scroller[data-strip]');
-        if (os && ns && os.dataset.mounted) ns.replaceWith(os);
-        // and the resort logo: a fresh <img> reloads and blinks, so move the existing one over when it's the same logo
-        const ob = o.querySelector('.badge'), nb = n.querySelector('.badge');
-        if (ob && nb && ob.className === nb.className && ob.dataset.logo === nb.dataset.logo) nb.replaceWith(ob);
-        n.dataset.sig = sig; return n;
+      if (o && !o.classList.contains('removing')) { // card text changed: patch it in place — no element is
+        // recreated, so logos don't reload/blink and the drawn snow strip stays (it redraws itself afterwards)
+        const sig = sigOf(n); patchNode(o, n); o.dataset.sig = sig; return o;
       }
     } else {
       const i = oldOther.findIndex((o) => o.dataset.sig === sigOf(n));

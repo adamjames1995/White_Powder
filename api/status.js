@@ -90,9 +90,19 @@ const VAIL = ['closed', 'open', 'hold', 'scheduled'];
 // Vail Resorts pages: the top-level Lifts array only lists lifts that are currently running;
 // the full list lives under each GroomingArea. Merge both (deduped) and cross-check with the
 // "4 / 13 Lifts Open" figure printed on the page.
+export function pageLiftCount(html) {
+  const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+  const m = text.match(/(\d+)\s*\/\s*(\d+)\s*Lifts?\s*Open/i) || text.match(/Lifts?\s*Open\s*(\d+)\s*\/\s*(\d+)/i);
+  return m && +m[2] > 0 && +m[1] <= +m[2] ? { open: +m[1], total: +m[2] } : null;
+}
 export function fromVailHtml(html) {
   const i = html.indexOf('TerrainStatusFeed = {');
-  if (i < 0) throw new Error('lift feed not found on page');
+  if (i < 0) {
+    // Page no longer embeds the per-lift feed: fall back to the "6 / 13 Lifts Open" summary the page still shows.
+    const c = pageLiftCount(html);
+    if (c) { const lifts = Array.from({ length: c.total }, (_, k) => ({ name: `Lift ${k + 1}`, raw: k < c.open ? 'open' : 'closed', status: k < c.open ? 'open' : 'closed', wait: null, type: '' })); lifts.countOnly = true; return lifts; }
+    const e = new Error('lift feed not found on page'); e.snippet = html.replace(/\s+/g, ' ').slice(0, 600) + ` …[${html.length} chars]`; throw e;
+  }
   const start = html.lastIndexOf('<script', i);
   const end = html.indexOf('</script>', i);
   const script = html.slice(html.indexOf('>', start) + 1, end);
@@ -169,16 +179,16 @@ export default async function handler(req, res) {
     // Per-lift detail (wait times where the resort publishes them) and runs with grooming, for Powder AI.
     const seenRun = new Set();
     const runs = (lifts.runs || []).filter((x) => !seenRun.has(x.name) && seenRun.add(x.name)).slice(0, 400);
-    const liftList = lifts.filter((l, i, a) => a.findIndex((x) => x.name === l.name) === i).map(({ name, status, wait }) => ({ name, status, wait }));
+    const liftList = lifts.countOnly ? [] : lifts.filter((l, i, a) => a.findIndex((x) => x.name === l.name) === i).map(({ name, status, wait }) => ({ name, status, wait }));
     // Remember the most recent time lifts were running, so overnight we can still say "5 lifts open (last report)".
     let last = null;
     try {
       if (sum.open > 0) { last = { open: sum.open, total: sum.total, at: new Date().toISOString() }; await redis('SET', `wp:lastopen:${id}`, JSON.stringify(last), 'EX', 60 * 60 * 24 * 21); }
       else { const v = await redis('GET', `wp:lastopen:${id}`); last = v ? JSON.parse(v) : null; }
     } catch { /* Redis optional */ }
-    res.status(200).json({ found: true, id, url: feed.page || feed.url, ...sum, lastOpen: last, hours: lifts.hours || null, lifts: liftList, runs, hasWaits: liftList.some((l) => l.wait != null), source: 'resort lift-status feed', fetchedAt: new Date().toISOString(),
+    res.status(200).json({ found: true, id, url: feed.page || feed.url, ...sum, countOnly: !!lifts.countOnly, lastOpen: last, hours: lifts.hours || null, lifts: liftList, runs, hasWaits: liftList.some((l) => l.wait != null), source: 'resort lift-status feed', fetchedAt: new Date().toISOString(),
       ...(req.query.debug === 'runs' ? { liftKeys: lifts.liftKeys, runKeys: [...new Set((lifts.runsRaw || []).flatMap((o) => Object.keys(o)))], areaKeys: lifts.areaKeys, sample: (lifts.runsRaw || []).slice(0, 2) } : {}) });
   } catch (e) {
-    res.status(req.query.debug ? 200 : 502).json({ error: e.message || String(e), url: feed.page || feed.url });
+    res.status(req.query.debug ? 200 : 502).json({ error: e.message || String(e), url: feed.page || feed.url, ...(req.query.debug ? { snippet: e.snippet } : {}) });
   }
 }

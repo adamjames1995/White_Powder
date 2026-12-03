@@ -8,3 +8,8 @@ test('feeds resolve by id and by location', () => {
   assert.equal(resolveFeed('', 43.587, -110.828, 'Jackson Hole')[1].type, 'json');
   assert.equal(resolveFeed('', 10, 10, 'Nowhere')[1], null);
 });
+import { pageLiftCount } from '../api/status.js';
+test('page lift count fallback', () => {
+  assert.deepEqual(pageLiftCount('<div><span>6</span> / <span>13</span> Lifts Open</div>'), { open: 6, total: 13 });
+  assert.equal(pageLiftCount('<p>nothing</p>'), null);
+});

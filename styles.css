@@ -1495,3 +1495,4 @@ html[data-theme="light"] .wxmini.sky-fog, html[data-theme="light"] .wxmini.sky-c
 .sky.fog { background: linear-gradient(180deg, rgba(200,210,222,.15), rgba(200,210,222,.07)); }
 .sky .fogb { background: rgba(225,232,242,.22); }
 .sky.cloudy .cl, .sky.partly .cl { background: rgba(215,224,236,.22); }
+.modal.ss { z-index: 70; } /* the score sheet can open from inside the tour */

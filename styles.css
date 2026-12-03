@@ -1239,3 +1239,8 @@ html[data-theme="light"] .hd-row .seg-ctl button, html[data-theme="light"] .hd-r
 html[data-theme="light"] .hd-row .levelbar.mini button.on { background: #fff; color: #111; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 html[data-theme="light"] .hd-row .seg-ctl button.on { color: #fff; }
 html[data-theme="light"] .hd-row .seg-ctl.views .pass-ikon.on { color: #111; }
+
+/* powder alerts for all three elevations share one cell; only the current one shows (keeps card height fixed) */
+.powstack { display: grid; }
+.powstack > .powmini { grid-area: 1 / 1; visibility: hidden; }
+.powstack > .powmini.on { visibility: visible; }

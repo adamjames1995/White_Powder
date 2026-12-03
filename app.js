@@ -555,7 +555,10 @@ function renderHome() {
     if (!s) {
       return `<div class="swc" data-id="${r.id}">${delBtn(r)}<div class="card rc"><div class="rc-head">${badge(r)}<div class="rc-title"><h2>${esc(r.name)}${passChip(r)}</h2><div class="sub">${esc(r.state || r.country || '')} · ${(loadQ.fails.get(r.id) || 0) >= 4 ? 'Forecast unavailable right now — pull down to retry' : 'Loading forecast…'}</div></div>${star}</div></div></div>`;
     }
-    const pd = prefs.resorts.includes(r.id) ? powderDay(s.days, prefs) : null;
+    // Powder alert for each elevation, stacked in one cell: the card is as tall as the tallest level needs,
+    // so flipping Base / Mid / Summit never changes its height.
+    const pds = LEVEL_IDS.map((lv) => { const sl = state.data[r.id]?.[lv]; return prefs.resorts.includes(r.id) && sl ? powderDay(sl.days, prefs) : null; });
+    const pow = pds.some(Boolean) ? `<div class="powstack">${pds.map((p, i) => `<span class="powmini${LEVEL_IDS[i] === getLevel() ? ' on' : ''}"${p ? ` title="Powder alert: ${inch(p.snow)} ${dow(p.date)}">❄${inch(p.snow)}<b>${dow(p.date)}</b>` : '>'}</span>`).join('')}</div>` : '';
     const wx = weatherNow(s);
     return `
       <div class="swc" data-id="${r.id}">${delBtn(r)}<a class="card rc${wx ? ' snowing' : ''}" href="#/resort/${r.id}">
@@ -567,7 +570,7 @@ function renderHome() {
             <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : ''}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
           </div>
-          <div class="rc-side">${star}${tempTrio(r)}${pd ? `<span class="powmini" title="Powder alert: ${inch(pd.snow)} ${dow(pd.date)}">❄${inch(pd.snow)}<b>${dow(pd.date)}</b></span>` : ''}</div>
+          <div class="rc-side">${star}${tempTrio(r)}${pow}</div>
         </div>
         <div class="scroller compact" data-strip="${r.id}"></div>
       </a></div>`;

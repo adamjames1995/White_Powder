@@ -409,11 +409,14 @@ function bluebirdChip(s) {
   return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG} Bluebird</span>`;
 }
 const SHORT_Q = { 'packed-powder': 'Packed', wet: 'Wet', corn: 'Corn' };
+/** Crowds as little people: 1 quiet · 2 moderate · 3 busy · 4 packed. */
+const crowdIcons = (c) => { const n = { Quiet: 1, Moderate: 2, Busy: 3, Packed: 4 }[c.label] || 1;
+  return `<span class="crowd c-${c.label.toLowerCase()}" title="${c.label} crowds" aria-label="${c.label} crowds">${'<i></i>'.repeat(n)}</span>`; };
 function scoreChip(r) {
   const b = bestDay(r); if (!b) return '';
   return `<span class="psrow" role="button" tabindex="0" data-pscore="${r.id}" aria-label="Powder Score ${b.score}, ${b.label}, ${dayName(b.date)}. Tap for details">
     <span class="pscore ${scoreCls(b.score)}"><b>${b.score}</b></span>
-    <span class="psr-t"><span class="psr-g"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, `👥 ${b.crowd.label}`].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${esc(x)}</span>`).join('')}</span>
+    <span class="psr-t"><span class="psr-g"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, { html: crowdIcons(b.crowd) }].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${x.html || esc(x)}</span>`).join('')}</span>
     <span class="psr-i" aria-hidden="true">ⓘ</span></span>`;
 }
 /** Tap a card's score: what the score means for that day, plus conditions on the mountain right now. */
@@ -458,7 +461,7 @@ function plannerSection(r) {
     <div class="card pad">
       <div class="ps-row" id="ps-row">${ins.map(([k, x]) => `${k === 0 ? '<span class="ps-sep" aria-hidden="true"></span>' : ''}<button class="ps-day ${x === best ? 'best' : ''}${x.past ? ' past' : ''}" data-psi="${k}">
         <span class="ps-dn">${dayName(x.date)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
-        <span class="ps-q">${esc(x.quality?.label || '')}</span><span class="ps-c c-${x.crowd.label.toLowerCase()}">${x.crowd.label}</span></button>`).join('')}</div>
+        <span class="ps-q">${esc(x.quality?.label || '')}</span><span class="ps-c">${crowdIcons(x.crowd)}</span></button>`).join('')}</div>
       <div class="ps-why" id="ps-why"></div>
       <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days (scored from what the models had). Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
     </div>

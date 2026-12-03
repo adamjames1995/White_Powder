@@ -3597,7 +3597,7 @@ async function accountBoot() {
   if (acct.currentUser()) { const r = await acct.pullSettings().catch(() => null); if (r === 'applied') location.reload(); }
 }
 
-const BUILD = 120; // keep in step with the service-worker cache version (sw.js)
+const BUILD = 121; // keep in step with the service-worker cache version (sw.js)
 async function renderSettings() {
   const prefs = getPrefs();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;

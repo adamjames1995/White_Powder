@@ -1305,3 +1305,7 @@ body:has(#homedock) main { padding-top: 6px; }
 .rc-head .rc-side { align-items: flex-end; min-width: 0; }
 .rc-head .rc-side .star { padding: 0; margin: 0 -1px 0 0; }
 .rc-head .rc-side .powstack { justify-items: end; }
+/* Epic wordmark: the "p" descender fills the bottom third of the image, so centering the image leaves the letters
+   riding high — nudge it down so the letters (not the image box) are centered; the descender hangs below */
+.epicword { transform: translateY(14%); }
+.passchip.epic { padding: 2px 5px 2.5px; }

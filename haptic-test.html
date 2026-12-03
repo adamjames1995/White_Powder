@@ -5,22 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Haptic test · White Powder</title>
 <style>
-  html, body { overscroll-behavior: none; }
-  body { margin: 0; font: 16px -apple-system, system-ui, sans-serif; background: #161615; color: #eee; padding: 20px 16px 120px; }
+  body { margin: 0; font: 16px -apple-system, system-ui, sans-serif; background: #161615; color: #eee; padding: 16px 16px 40px; }
   h1 { font-size: 20px; } p { color: #aaa; font-size: 14px; }
   .t { position: relative; margin: 14px 0; padding: 18px 16px; border-radius: 14px; background: #24242a; border: 1px solid #333; }
   .t b { display: block; margin-bottom: 4px; }
   .t span { color: #9aa; font-size: 13px; }
   .t input.hap { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: .001; }
-  #pull { height: 140px; touch-action: none; display: flex; align-items: center; justify-content: center; text-align: center; }
+  #pull { height: 96px; touch-action: none; display: flex; align-items: center; justify-content: center; text-align: center; }
   #log { font: 12px ui-monospace, monospace; color: #8fd; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <h1>Haptic test</h1>
-<p>Try each box on your iPhone and note which ones you feel. iOS: <span id="ios"></span></p>
+<p>Try each box and note which ones you feel. iOS: <span id="ios"></span> · scroll by dragging outside the boxes.</p>
+<p id="log" style="min-height:3.6em;max-height:5.4em;overflow:auto"></p>
 
-<div class="t" id="rel" style="height:140px;touch-action:none"><b>D · Press here, drag down, release</b><span>No switch under the finger; code clicks a hidden switch when you let go.</span></div>
+<div class="t" id="rel" style="height:96px;touch-action:none"><b>D · Press here, drag down, release</b><span>No switch under the finger; code clicks a hidden switch when you let go.</span></div>
 
 <div class="t" id="pull"><div><b>B · Press here, then drag straight down</b><span>The finger lands on an invisible switch; the code toggles it again when you drag past 60 px and when you let go.</span></div><input type="checkbox" switch class="hap" id="pullsw" style="pointer-events:auto"></div>
 
@@ -31,7 +31,6 @@
 
 <label id="hidl" style="display:none"><input type="checkbox" switch></label>
 
-<p id="log"></p>
 <script>
   const m = navigator.userAgent.match(/OS (\d+)_(\d+)/); document.getElementById('ios').textContent = m ? `${m[1]}.${m[2]}` : 'not iOS';
   const log = (s) => { const el = document.getElementById('log'); el.textContent = `${new Date().toLocaleTimeString()}  ${s}\n` + el.textContent; };

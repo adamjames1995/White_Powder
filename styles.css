@@ -1476,3 +1476,5 @@ html[data-theme="light"] .sky .cl { background: rgba(120,135,155,.12); } html[da
 .sky.cloudy { background: linear-gradient(180deg, rgba(150,162,180,.10), transparent 55%); }
 .sky .fogb { background: rgba(220,228,238,.16); }
 .sky.fog { background: linear-gradient(180deg, rgba(190,200,212,.10), rgba(190,200,212,.06)); }
+.sky-sun { top: -125px; right: -125px; width: 230px; height: 230px; }
+.sky-sun { background: radial-gradient(circle, rgba(255,226,130,.7) 0%, rgba(255,210,95,.32) 25%, rgba(255,200,90,.1) 48%, transparent 66%); }

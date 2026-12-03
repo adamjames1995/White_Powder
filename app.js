@@ -461,6 +461,14 @@ function askHome() {
 
 // Patch the home page in place: unchanged cards keep their DOM (strips, scroll, images), so
 // background updates (pass mountains measured, forecasts arriving, re-sorts) don't flash or jump.
+// Home controls live in a dock pinned above the tabs (outside #app, which slides during pull-to-refresh).
+function syncDock(html) {
+  let d = document.getElementById('homedock');
+  if (!d) { d = document.createElement('div'); d.id = 'homedock'; d.className = 'homedock'; d.setAttribute('role', 'toolbar'); d.setAttribute('aria-label', 'Forecast controls'); document.body.appendChild(d); }
+  if (d.dataset.sig !== html) { d.innerHTML = html; d.dataset.sig = html; }
+  return d;
+}
+const dropDock = () => document.getElementById('homedock')?.remove();
 function morphHome(html) {
   const t = document.createElement('template'); t.innerHTML = html.trim();
   const sigOf = (el) => el.outerHTML;
@@ -521,7 +529,7 @@ function driveChip(r) {
 
 function renderHome() {
   if (sortActive) return; // don't redraw under a card that's being dragged
-  if ((location.hash || '#/').split('/')[1]) return; // background updates must not paint home over another page
+  if ((location.hash || '#/').split('/')[1]) { dropDock(); return; } // background updates must not paint home over another page
   if (state.data) tuneEverything();
   if (!state.data) {
     app.innerHTML = state.error
@@ -564,40 +572,40 @@ function renderHome() {
   const lvl = getLevel();
   const sortKey = getSort(), home = getHome(), needsHome = sortKey === 'drive' || sortKey === 'best';
   const html = `${holidayBanner()}
-    <div class="homebar">
-      <div class="seg-ctl views" role="tablist">
-        <button data-view="fav" class="${view === 'fav' ? 'on' : ''}">★ Favs</button>
-        <button data-view="epic" class="pass-epic ${view === 'epic' ? 'on' : ''}" aria-label="Epic">${view === 'epic' ? EPIC_WORD : 'Epic'}</button>
-        <button data-view="ikon" class="pass-ikon ${view === 'ikon' ? 'on' : ''}" aria-label="Ikon">${view === 'ikon' ? IKON_WORD : 'Ikon'}</button>
-      </div>
-      <a class="addbtn" href="#/manage" aria-label="Add or remove mountains" title="Add or remove mountains">+</a>
-    </div>
-    <div class="toolbar">
-      <div class="levelbar mini" role="radiogroup" aria-label="Forecast elevation">
-        <button data-level="base" class="${lvl === 'base' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'base'}">Base</button>
-        <button data-level="mid" class="${lvl === 'mid' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'mid'}">Mid</button>
-        <button data-level="summit" class="${lvl === 'summit' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'summit'}">Summit</button>
-      </div>
-      <label class="sortpill" aria-label="Sort mountains">⇅ <span>${SORT_SHORT[sortKey]}</span>
-        <select id="sortby">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      </label>
-    </div>
     <div class="updated">${[
       PASSES[view] ? `${list.length} ${PASSES[view]} mountains${passBuilding.has(view) ? ' (loading…)' : ''}` : '',
       needsHome ? `<button class="linkbtn" id="sethome">📍 ${home ? esc(home.label) : 'Set start'}</button>` : '',
+      `⇅ ${SORT_SHORT[sortKey]}`,
       `Updated ${ago(state.fetchedAt)}`,
       state.error ? '<span class="err">refresh failed</span>' : '',
     ].filter(Boolean).join(' · ')}</div>
     ${empty}${cards}
     ${list.length ? legendKey() : ''}
     <p class="support"><a href="#" id="replay-tut">How White Powder works</a> · <a href="${VENMO_URL}" target="_blank" rel="noopener">♥ Support White Powder</a></p>`;
+  const dockHtml = `
+    <div class="seg-ctl views" role="tablist" aria-label="Which mountains">
+      <button data-view="fav" class="${view === 'fav' ? 'on' : ''}">★ Favs</button>
+      <button data-view="epic" class="pass-epic ${view === 'epic' ? 'on' : ''}" aria-label="Epic">${view === 'epic' ? EPIC_WORD : 'Epic'}</button>
+      <button data-view="ikon" class="pass-ikon ${view === 'ikon' ? 'on' : ''}" aria-label="Ikon">${view === 'ikon' ? IKON_WORD : 'Ikon'}</button>
+    </div>
+    <div class="levelbar mini" role="radiogroup" aria-label="Forecast elevation">
+      <button data-level="base" class="${lvl === 'base' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'base'}">Base</button>
+      <button data-level="mid" class="${lvl === 'mid' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'mid'}">Mid</button>
+      <button data-level="summit" class="${lvl === 'summit' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'summit'}">Summit</button>
+    </div>
+    <label class="sortpill" aria-label="Sort mountains: ${esc(SORTS[sortKey])}" title="Sort: ${esc(SORTS[sortKey])}">⇅
+      <select id="sortby">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    </label>
+    <a class="addbtn" href="#/manage" aria-label="Add or remove mountains" title="Add or remove mountains">+</a>
+`;
+  const dock = syncDock(dockHtml);
   const homeKey = `${view}|${lvl}|${sortKey}`;
-  if (app.dataset.home === homeKey && app.querySelector('.homebar')) morphHome(html); // background update: patch only what changed
+  if (app.dataset.home === homeKey && app.querySelector('.updated')) morphHome(html); // background update: patch only what changed
   else {
     app.innerHTML = html; app.dataset.home = homeKey;
     [...app.children].forEach((el) => { el.dataset.sig = el.outerHTML; });
   }
-  const bind = (sel, ev, fn) => app.querySelectorAll(sel).forEach((el) => { if (el.dataset.b) return; el.dataset.b = '1'; el.addEventListener(ev, fn); });
+  const bind = (sel, ev, fn) => [...app.querySelectorAll(sel), ...dock.querySelectorAll(sel)].forEach((el) => { if (el.dataset.b) return; el.dataset.b = '1'; el.addEventListener(ev, fn); });
   bind('#replay-tut', 'click', (e) => { e.preventDefault(); showTutorial(); });
   bind('#hol-go', 'click', () => openAvatarBuilder(null, 'acc'));
   bind('#hol-x', 'click', (e) => { e.stopPropagation(); try { localStorage.setItem(holKey(), '1'); } catch {} e.currentTarget.closest('.hol-banner')?.remove(); });
@@ -2180,7 +2188,7 @@ const TOUR = [
   // Forecast tab
   { route: () => '#/', sel: '.tabbar', title: 'Three tabs', text: 'Forecast for snow at your mountains, First Tracks to plan the drive, and Powder AI for your day on the hill. This tour walks through all three.' },
   { route: () => '#/', sel: '.levelbar', title: 'Summit, Mid or Base', text: 'Switch every forecast to that elevation. Warm storms can be rain at the base and powder up top.', tryit: 'Pick one — tap Summit, Mid or Base.' },
-  { route: () => '#/', sel: '.homebar .seg-ctl', title: 'Favorites, Epic or Ikon', text: 'Your favorite mountains, or every mountain on the Epic or Ikon Pass. ☆ on a pass mountain adds it to your favorites.', tryit: 'Tap Epic or Ikon, then back to Favs.' },
+  { route: () => '#/', sel: '.homedock .seg-ctl', title: 'Favorites, Epic or Ikon', text: 'Your favorite mountains, or every mountain on the Epic or Ikon Pass. ☆ on a pass mountain adds it to your favorites.', tryit: 'Tap Epic or Ikon, then back to Favs.' },
   { route: () => '#/', sel: '.addbtn', title: 'Add or remove mountains', text: 'Search any resort in the world, add the ones near a ZIP code, or reorder your list.' },
   { route: () => '#/', sel: '.sortpill', title: 'Sort', text: 'Order mountains by closest drive, deepest base, most new snow, or best snow per hour of driving.' },
   { route: () => '#/', sel: '.card.rc .sub', title: 'At a glance', text: 'Elevation, state, base depth — and what\'s falling right now (Light, Snow, Heavy, Mix or Blizzard).' },
@@ -3522,19 +3530,27 @@ async function renderSettings() {
 // ---------- snow strips: one shared horizontal position for every row ----------
 // The strips don't scroll natively: one gesture drives a single offset that every row renders,
 // so all rows move, coast and bounce together frame-for-frame.
-const K = 0.00016, C = 2 * Math.sqrt(K); // soft, critically damped spring (per ms) — iOS-like ~0.4 s settle
+const K = 0.00011, C = 2 * Math.sqrt(K); // return spring (per ms): critically damped, no wobble, ~0.5 s glide home
+// Running past an end while coasting: speed carries over unchanged (no jolt) and a gentler spring eases it to a stop.
+const K_OUT = 0.015 ** 2, C_OUT = 2 * 0.015, V_EDGE = 3;
 const allStrips = () => document.querySelectorAll('[data-strip][data-home]');
 function stripGeom() {
   const el = document.querySelector('[data-strip][data-home]');
   const s = el?.firstElementChild;
   return el && s ? { el, s, W: el.clientWidth, max: Math.max(0, s.offsetWidth - el.clientWidth) } : null;
 }
+// Past either end: under a finger it's a rubber band (resists more the further you pull); while coasting the
+// overshoot is soft-clipped (moves 1:1 at first, then saturates) so a hard fling never flies far or snaps.
 const rubber = (d, W) => (1 - 1 / ((d * 0.55) / W + 1)) * W;
+const unrubber = (s, W) => (1 / (1 - Math.min(s, W * 0.95) / W) - 1) * W / 0.55;
+const clipM = (W) => W * 0.22;
+const softClip = (d, W) => clipM(W) * Math.tanh(d / clipM(W));
 function shownX() {
   const g = stripGeom();
-  if (!g || !SX.raw) return SX.x;
-  if (SX.x < 0) return -rubber(-SX.x, g.W);
-  if (SX.x > g.max) return g.max + rubber(SX.x - g.max, g.W);
+  if (!g) return SX.x;
+  const f = SX.raw ? rubber : softClip;
+  if (SX.x < 0) return -f(-SX.x, g.W);
+  if (SX.x > g.max) return g.max + f(SX.x - g.max, g.W);
   return SX.x;
 }
 function applyX() {
@@ -3566,7 +3582,9 @@ function animate() {
     const g = stripGeom(); if (!g) { SX.anim = 0; return; }
     if (SX.mode === 'free') {
       SX.v *= Math.pow(0.996, dt); SX.x += SX.v * dt;
-      if (SX.x < 0 || SX.x > g.max) { SX.mode = 'spring'; SX.target = SX.x < 0 ? 0 : g.max; SX.v *= 0.45; } // overshoot → soft bounce back
+      // hit an end while coasting: keep the momentum (no sudden stop) and let the spring catch it — the overshoot
+      // runs through the rubber band, so a hard fling eases out, pauses and glides back instead of bonking
+      if (SX.x < 0 || SX.x > g.max) { SX.mode = 'spring'; SX.out = true; SX.target = SX.x < 0 ? 0 : g.max; SX.v = Math.max(-V_EDGE, Math.min(V_EDGE, SX.v)); }
       else if (Math.abs(SX.v) < 0.03) {
         const h = homeTarget();
         if (h == null) { SX.v = 0; applyX(); SX.anim = 0; return; }
@@ -3574,7 +3592,9 @@ function animate() {
       }
     }
     if (SX.mode === 'spring') {
-      SX.v += (-K * (SX.x - SX.target) - C * SX.v) * dt; SX.x += SX.v * dt;
+      if (SX.out && SX.v * (SX.x - SX.target) <= 0) SX.out = false; // reached the far point: start the glide back
+      const [k, c] = SX.out ? [K_OUT, C_OUT] : [K, C];
+      SX.v += (-k * (SX.x - SX.target) - c * SX.v) * dt; SX.x += SX.v * dt;
       if (Math.abs(SX.x - SX.target) < 0.4 && Math.abs(SX.v) < 0.02) {
         SX.x = SX.target; SX.v = 0; applyX();
         const h = homeTarget();
@@ -3596,7 +3616,11 @@ document.addEventListener('touchstart', (e) => {
   const el = e.target instanceof Element && e.target.closest('[data-strip]');
   if (!el || e.touches.length > 1) { gest = null; return; }
   if (SX.anim) { cancelAnimationFrame(SX.anim); SX.anim = 0; }
-  SX.x = shownX(); SX.raw = false;
+  { // catch it mid-bounce exactly where it is on screen
+    const g = stripGeom(), shown = shownX(); SX.out = false;
+    if (!SX.raw && g && shown < 0) SX.x = -unrubber(-shown, g.W); else if (!SX.raw && g && shown > g.max) SX.x = g.max + unrubber(shown - g.max, g.W);
+    SX.raw = true;
+  }
   const t = e.touches[0];
   gest = { x0: t.clientX, y0: t.clientY, start: SX.x, axis: null, pts: [[performance.now(), t.clientX]] };
 }, { passive: true });
@@ -3607,23 +3631,29 @@ document.addEventListener('touchmove', (e) => {
     if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
     gest.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
   }
-  if (gest.axis !== 'x' || sortActive) { gest = null; return; }
+  if (gest.axis !== 'x' || sortActive) { gest = null; settleStrip(); return; }
   e.preventDefault();
   SX.raw = true; SX.x = gest.start - dx;
   gest.pts.push([performance.now(), t.clientX]); if (gest.pts.length > 6) gest.pts.shift();
   applyX();
 }, { passive: false });
+// A touch that caught the strip mid-bounce but turned out not to be a sideways swipe: finish the glide home.
+function settleStrip() {
+  const g = stripGeom(); if (!g || (SX.x >= 0 && SX.x <= g.max)) return;
+  SX.out = false; SX.mode = 'spring'; SX.target = SX.x < 0 ? 0 : g.max; SX.v = 0; animate();
+}
 const endGesture = () => {
   if (!gest) return;
   const g0 = gest; gest = null;
-  if (g0.axis !== 'x') return;
+  if (g0.axis !== 'x') { settleStrip(); return; }
   swallowClick();
   const [ta, xa] = g0.pts[0], [tb, xb] = g0.pts[g0.pts.length - 1];
   const v = tb - ta > 0 && performance.now() - tb < 80 ? -(xb - xa) / (tb - ta) : 0;
   const g = stripGeom();
-  SX.x = shownX(); SX.raw = false;
+  SX.out = false;
+  // let go while pulled past an end: spring back along the same rubber band (no jump); otherwise coast
   if (g && (SX.x < 0 || SX.x > g.max)) { SX.mode = 'spring'; SX.target = SX.x < 0 ? 0 : g.max; SX.v = 0; }
-  else { SX.mode = 'free'; SX.v = Math.max(-4, Math.min(4, v)); }
+  else { SX.raw = false; SX.mode = 'free'; SX.v = Math.max(-4, Math.min(4, v)); }
   animate();
 };
 document.addEventListener('touchend', endGesture, { passive: true });
@@ -3777,6 +3807,8 @@ function miniToast(text) {
     nav.querySelector('[data-tab=ai]').classList.toggle('on', ai);
   };
   addEventListener('hashchange', sync); sync(); setInterval(sync, 5000);
+  const tabH = () => document.documentElement.style.setProperty('--tabh', `${nav.offsetHeight}px`);
+  tabH(); try { new ResizeObserver(tabH).observe(nav); } catch {}
 })();
 // Resume tracking after a reload if a ski day is in progress.
 if (aiDay() && !location.hash.startsWith('#/ai')) { try { startTracking(aiDay()); AI.dayId = aiDay().id; } catch {} }
@@ -3788,7 +3820,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- boot ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-window.addEventListener('hashchange', () => { window.scrollTo(0, 0); safeRender(); });
+window.addEventListener('hashchange', () => { if ((location.hash || '#/').split('/')[1]) dropDock(); window.scrollTo(0, 0); safeRender(); });
 refreshBtn?.addEventListener('click', () => hardRefresh());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 loadCached();

@@ -1188,3 +1188,22 @@ html[data-theme="light"] .pfp-opt { border-color: rgba(0,0,0,.1); background: rg
 #splash { position: fixed; inset: 0; z-index: 10000; background: #030509; }
 #splash video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #splash.out { opacity: 0; transition: opacity .5s ease; pointer-events: none; background: #fff; }
+
+/* ---------- home controls dock: one row within thumb reach, floating just above the tabs ---------- */
+.homedock { position: fixed; z-index: 39; left: 50%; transform: translate3d(-50%, 0, 0); will-change: transform;
+  bottom: calc(12px + env(safe-area-inset-bottom) + var(--tabh, 46px) + 8px); width: min(calc(100vw - 16px), 460px);
+  display: flex; align-items: center; gap: 5px; padding: 5px; border-radius: 999px;
+  background: rgba(28, 28, 30, .72); backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: 0 6px 22px rgba(0,0,0,.28), inset 0 0 0 .5px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.16); }
+body.has-tabs:has(.homedock) { padding-bottom: calc(12px + env(safe-area-inset-bottom) + var(--tabh, 46px) + 64px); }
+.homedock .seg-ctl, .homedock .levelbar.mini { flex: 1 1 auto; min-width: 0; margin: 0; display: flex; background: rgba(255,255,255,.07); border: .5px solid rgba(255,255,255,.12); border-radius: 999px; padding: 2px; }
+.homedock .seg-ctl button, .homedock .levelbar.mini button { flex: 1 1 auto; min-width: 0; min-height: 34px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0 7px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.homedock .seg-ctl.views .pass-epic, .homedock .seg-ctl.views .pass-ikon { min-width: 0; }
+.homedock .seg-ctl.views .pass-epic.on .epicword { height: 12px; }
+.homedock .seg-ctl.views .pass-ikon.on .ikonword { height: 11px; }
+.homedock .sortpill { flex: none; width: 38px; height: 38px; min-height: 0; padding: 0; justify-content: center; border-radius: 50%; font-size: 16px; background: rgba(255,255,255,.07); border: .5px solid rgba(255,255,255,.12); }
+.homedock .addbtn { width: 38px; height: 38px; font-size: 25px; }
+@media (max-width: 380px) { .homedock { gap: 4px; padding: 4px; } .homedock .seg-ctl button, .homedock .levelbar.mini button { padding: 0 5px; font-size: 12px; } .homedock .sortpill, .homedock .addbtn { width: 34px; height: 34px; } }
+html[data-theme="light"] .homedock { background: rgba(255,255,255,.78); box-shadow: 0 6px 22px rgba(15,20,30,.14), inset 0 0 0 .5px rgba(0,0,0,.1), inset 0 1px 0 rgba(255,255,255,.7); }
+html[data-theme="light"] .homedock .seg-ctl, html[data-theme="light"] .homedock .levelbar.mini, html[data-theme="light"] .homedock .sortpill { background: rgba(0,0,0,.05); border-color: rgba(0,0,0,.08); }

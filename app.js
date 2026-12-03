@@ -3,7 +3,7 @@ import { DayTracker } from '/lib/track.js';
 import * as acct from '/lib/account.js';
 import { AV, ACC, HOLIDAY_ACC, holidaysOn, accLabel, DEFAULT_AV, randomAvatar, encodeAv, decodeAv, normAv, palette3d, avatarSvg, avTitle, avMove, avGnar, avRide } from '/lib/avatar.js';
 import { plan, feedFor, LEVELS as AI_LEVELS, SNOW } from '/lib/plan.js';
-import { stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
+import { setDriveUnits, stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
 import { CATALOG, logoUrl, openingFor, passOf, PASSES, slug, RESORTS as DEFAULT_RESORTS } from '/lib/resorts.js';
 import { loadResorts, sumDays, MODELS, midFt } from '/lib/snow.js';
 import { fetchDetail, compass } from '/lib/detail.js';
@@ -43,8 +43,27 @@ const camsCache = new Map();
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const inch = (v) => (v == null ? '–' : v < 0.1 ? '0"' : v < 1 ? '<1"' : `${Math.round(v)}"`);
-const deg = (v) => (v == null ? '–' : `${Math.round(v)}°`);
+// Snow unit (Settings → Appearance): inches or centimeters. Data stays in inches; convert only for display.
+const LEN_KEY = 'wp:len:v1';
+const useCm = () => { let v = null; try { v = localStorage.getItem(LEN_KEY); } catch {} return v ? v === 'cm' : useC(); };
+const sfx = () => (useCm() ? 'cm' : '"');
+const snowNum = (v) => Math.round(useCm() ? v * 2.54 : v); // whole display units
+const inch = (v) => (v == null ? '–' : v < 0.1 ? `0${sfx()}` : (useCm() ? v * 2.54 : v) < 1 ? `<1${sfx()}` : `${snowNum(v)}${sfx()}`);
+const inch1 = (v) => `${(useCm() ? v * 2.54 : v).toFixed(1)}${sfx()}`; // one decimal (rates, small amounts)
+setDriveUnits({ rate: (v) => `${inch1(v)}/hr`, amount: (v) => inch(v) }); // First Tracks advice follows the snow unit
+// Temperature unit (Settings → Appearance). Forecasts are stored in °F; convert only for display.
+const UNIT_KEY = 'wp:unit:v1';
+// No choice yet: °F in the US (and the few other °F countries), °C everywhere else.
+const useC = () => {
+  let v = null; try { v = localStorage.getItem(UNIT_KEY); } catch {}
+  if (v) return v === 'C';
+  const region = (navigator.language || 'en-US').split('-')[1]?.toUpperCase() || 'US';
+  return !['US', 'LR', 'MM', 'BS', 'BZ', 'KY', 'PW', 'FM', 'MH'].includes(region);
+};
+const tconv = (f) => (useC() ? ((f - 32) * 5) / 9 : f);
+const tUnit = () => (useC() ? '°C' : '°F');
+const tRound = (f) => (f == null || !Number.isFinite(+f) ? '–' : Math.round(tconv(+f)));
+const deg = (v) => (v == null ? '–' : `${tRound(v)}°`);
 const ft = (v) => (v == null ? '–' : `${(Math.round(v / 100) * 100).toLocaleString()}'`);
 const mph = (v) => (v == null ? '–' : `${Math.round(v)}`);
 const dayDate = (iso) => new Date(`${iso}T12:00:00`);
@@ -788,7 +807,7 @@ function tempTrio(r, { big = false } = {}) {
   if (t.every((v) => v == null)) return '';
   const lvl = getLevel(), ftOf = { base: r.baseFt, summit: r.summitFt, mid: Math.round((r.baseFt + r.summitFt) / 2) };
   const cls = (v) => (v == null ? '' : v <= 15 ? 'cold' : v <= 32 ? 'frz' : v <= 40 ? 'cool' : 'warm');
-  return `<div class="ttrio${big ? ' big' : ''}" title="Temperature now">${LEVEL_ORDER.map((k, i) => `<span class="tt ${k === lvl ? 'on' : ''}"><i>${big ? LEVELS[k] : LEVELS[k][0]}</i><b class="${cls(t[i])}">${t[i] == null ? '–' : `${Math.round(t[i])}°`}</b>${big ? `<small>${Number(ftOf[k] || 0).toLocaleString()}′</small>` : ''}</span>`).join('')}</div>`;
+  return `<div class="ttrio${big ? ' big' : ''}" title="Temperature now">${LEVEL_ORDER.map((k, i) => `<span class="tt ${k === lvl ? 'on' : ''}"><i>${big ? LEVELS[k] : LEVELS[k][0]}</i><b class="${cls(t[i])}">${t[i] == null ? '–' : `${tRound(t[i])}°`}</b>${big ? `<small>${Number(ftOf[k] || 0).toLocaleString()}′</small>` : ''}</span>`).join('')}</div>`;
 }
 
 function weatherNow(s) {
@@ -990,11 +1009,11 @@ const placeAbbr = (r) => { const p = r.state || r.country || ''; return ABBR[p] 
 function depthChip(r) {
   const o = snotelCache.get(r.id);
   if (hasStationDepth(r)) {
-    return ` · <span title="Measured at ${esc(r.snotel?.name || 'nearby')} SNOTEL station${o.time ? ` · ${esc(obsTime(o.time))}` : ''}">Base <b>${o.depthIn}"</b></span>`;
+    return ` · <span title="Measured at ${esc(r.snotel?.name || 'nearby')} SNOTEL station${o.time ? ` · ${esc(obsTime(o.time))}` : ''}">Base <b>${snowNum(o.depthIn)}${sfx()}</b></span>`;
   }
   if (modelDepth.has(r.id)) {
     const v = modelDepth.get(r.id);
-    return v == null ? '' : ` · <span title="Forecast-model estimate at base elevation">Base <b>~${v}"</b></span>`;
+    return v == null ? '' : ` · <span title="Forecast-model estimate at base elevation">Base <b>~${snowNum(v)}${sfx()}</b></span>`;
   }
   return '';
 }
@@ -1042,7 +1061,7 @@ function stripCols(days, scaleMax, labels, hist, dims = DIMS.normal) {
     const weekend = [0, 6].includes(dayDate(d.date).getDay());
     const cls = d.mixed ? 'mixed' : '';
     const tip = `${dow(d.date)} ${dom(d.date)}: ${inch(d.snow)}${hist ? (d.src === 'rep' ? ' reported' : ' estimated') : ''}`;
-    const lbl = labels ? `<div class="vl">${d.snow < 0.5 ? '0' : Math.round(d.snow)}</div>` : '';
+    const lbl = labels ? `<div class="vl">${d.snow < 0.5 ? '0' : snowNum(d.snow)}</div>` : '';
     const bar = h ? `<div class="bar ${cls}" style="height:${h}px"></div>` : `<div class="bar zero ${cls}"></div>`;
     return `<div class="col ${weekend ? 'wk' : ''}" title="${tip}"${hist ? '' : ` data-date="${d.date}"`}><div class="bars">${lbl}${bar}</div><div class="dl">${dow(d.date)[0]}</div><div class="dn">${dom(d.date)}</div></div>`;
   }).join('');
@@ -1249,8 +1268,8 @@ function reportHtml(r, s) {
   return `<div class="tiles">
       <div class="tile"><div class="k">Last 24 h</div><div class="v">${inch(obs.new24In)}</div></div>
       <div class="tile"><div class="k">Last 72 h</div><div class="v">${inch(obs.new72In)}</div></div>
-      <div class="tile"><div class="k">Snow depth</div><div class="v">${obs.depthIn ?? '–'}"</div></div>
-      <div class="tile"><div class="k">Snow water equiv.</div><div class="v">${obs.sweIn != null ? `${obs.sweIn.toFixed(1)}"` : '–'}</div></div>
+      <div class="tile"><div class="k">Snow depth</div><div class="v">${obs.depthIn == null ? '–' : `${snowNum(obs.depthIn)}${sfx()}`}</div></div>
+      <div class="tile"><div class="k">Snow water equiv.</div><div class="v">${obs.sweIn != null ? inch1(obs.sweIn) : '–'}</div></div>
     </div>
     <p class="small muted" style="margin:10px 0 0">${esc(r.snotel?.name || 'nearby')} SNOTEL · ${esc(obsTime(obs.time))}. New snow is estimated from the rise in snow depth, so it runs a little low as snow settles.</p>`;
 }
@@ -1349,7 +1368,7 @@ async function loadCams(r) {
 function dayTable(sd, bd) {
   const rows = sd.map((d, i) => {
     const b = bd[i];
-    const range = d.nModels > 1 && d.max >= 0.5 ? `${Math.round(d.min)}–${Math.round(d.max)}"` : '–';
+    const range = d.nModels > 1 && d.max >= 0.5 ? `${snowNum(d.min)}–${snowNum(d.max)}${sfx()}` : '–';
     return `<tr>
       <td>${dow(d.date)} ${dom(d.date)}</td>
       <td class="big">${inch(d.snow)}</td>
@@ -1361,7 +1380,7 @@ function dayTable(sd, bd) {
     </tr>`;
   }).join('');
   return `<table>
-    <thead><tr><th>Day</th><th>Summit</th><th>Base</th><th>Range</th><th>Hi/Lo °F</th><th>Snow lvl</th><th>Gust</th></tr></thead>
+    <thead><tr><th>Day</th><th>Summit</th><th>Base</th><th>Range</th><th>Hi/Lo ${tUnit()}</th><th>Snow lvl</th><th>Gust</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
@@ -1392,7 +1411,7 @@ function drawChart(el, sd, bd) {
   for (let i = 0; i <= 4; i++) {
     const v = (maxV / 4) * i;
     g += `<line x1="${padL}" x2="${width - padR}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="${i === 0 ? 1 : 0.6}"/>`;
-    g += `<text x="${padL - 5}" y="${y(v) + 3}" text-anchor="end">${Math.round(v)}"</text>`;
+    g += `<text x="${padL - 5}" y="${y(v) + 3}" text-anchor="end">${snowNum(v)}${sfx()}</text>`;
   }
 
   const peak = sd.reduce((best, d, i) => (d.snow > (sd[best]?.snow ?? -1) ? i : best), 0);
@@ -1431,7 +1450,7 @@ function drawChart(el, sd, bd) {
       <div class="tt-r"><span><i class="sw" style="background:var(--base)"></i>Base</span><b>${inch(b?.snow)}</b></div>
       ${modelRows ? `<div style="border-top:1px solid var(--border);margin:5px 0"></div>${modelRows}` : ''}
       <div class="tt-r"><span>Snow level</span><b>${ft(d.snowLevelFt)}</b></div>
-      <div class="tt-r"><span>Summit hi/lo</span><b>${deg(d.hiF)}/${deg(d.loF)}F</b></div>`;
+      <div class="tt-r"><span>Summit hi/lo</span><b>${deg(d.hiF)}/${deg(d.loF)}${useC() ? 'C' : 'F'}</b></div>`;
     tip.hidden = false;
   };
   el.querySelectorAll('.hit').forEach((h) => {
@@ -1630,8 +1649,10 @@ async function getDetail(r) {
 
 const TYPE_LABEL = { snow: 'Snow', mix: 'Snow/Rain', rain: 'Rain', none: 'None' };
 const pct = (v) => (v == null ? '–' : `${Math.round(v)}%`);
-const in2 = (v) => (v == null ? '–' : v.toFixed(2));
-const snowRange = (p) => (p.snowIn < 0.5 ? inch(p.snowIn) : p.snowMax - p.snowMin >= 1 ? `${Math.max(0, Math.floor(p.snowMin))}-${Math.ceil(p.snowMax)}"` : inch(p.snowIn));
+const in2 = (v) => (v == null ? '–' : useCm() ? (v * 25.4).toFixed(1) : v.toFixed(2)); // liquid: in, or mm in metric
+const liqU = () => (useCm() ? 'mm' : 'in');
+const wat = (v) => (v == null ? '–' : useCm() ? `${Math.round(v * 25.4)} mm` : `${v}″`); // water equivalent
+const snowRange = (p) => (p.snowIn < 0.5 ? inch(p.snowIn) : p.snowMax - p.snowMin >= 1 ? `${Math.max(0, Math.floor(useCm() ? p.snowMin * 2.54 : p.snowMin))}-${Math.ceil(useCm() ? p.snowMax * 2.54 : p.snowMax)}${sfx()}` : inch(p.snowIn));
 const hourLabel = (h) => `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`;
 
 function subHeader(r, title, back) {
@@ -1669,10 +1690,10 @@ async function renderDaily(r) {
         ${row('Snow Ratio', 'SLR', (p) => (p.slr ? `${p.slr}:1` : '--'), 'sep')}
         ${row('Snow Level', 'ft', (p) => (p.snowLevelFt == null ? '–' : (Math.round(p.snowLevelFt / 100) * 100).toLocaleString()))}
         ${row('Precip Chance', '%', (p) => pct(p.pop))}
-        ${row('Precipitation', 'in', (p) => in2(p.liquidIn))}
+        ${row('Precipitation', liqU(), (p) => in2(p.liquidIn))}
         ${row('Weather', '', (p) => `<span class="wx" title="${TYPE_LABEL[p.type]}">${p.icon}</span>`, 'sep')}
-        ${row('Temperature', '°F', (p) => (p.tempF == null ? '–' : Math.round(p.tempF)))}
-        ${row('Feels Like', '°F', (p) => (p.feelsF == null ? '–' : Math.round(p.feelsF)))}
+        ${row('Temperature', tUnit(), (p) => tRound(p.tempF))}
+        ${row('Feels Like', tUnit(), (p) => tRound(p.feelsF))}
         ${row('Rel. Humidity', '%', (p) => (p.rh == null ? '–' : Math.round(p.rh)))}
         ${row('Wind Speed', 'mph', (p) => `${compass(p.dir)}${p.windMph == null ? '–' : Math.round(p.windMph)}`, 'sep')}
         ${row('Wind Gust', 'mph', (p) => (p.gustMph == null ? '–' : Math.round(p.gustMph)))}
@@ -1681,7 +1702,7 @@ async function renderDaily(r) {
     </table></div>
     ${typeLegend()}
     </div>
-    <p class="small muted" style="margin:10px 4px">Day = 6a–6p (temperature is the high), Night = 6p–6a (temperature is the low). Snowfall shows the model range when the models disagree by an inch or more. ${P.some((p) => p.popSource === 'agreement') ? 'Precip chance is the share of models producing at least 0.01" when a model probability isn\'t available.' : ''} Tap a date for its hourly forecast.</p>`;
+    <p class="small muted" style="margin:10px 4px">Day = 6a–6p (temperature is the high), Night = 6p–6a (temperature is the low). Snowfall shows the model range when the models disagree by ${useCm() ? '2.5 cm' : 'an inch'} or more. ${P.some((p) => p.popSource === 'agreement') ? `Precip chance is the share of models producing at least ${useCm() ? '0.25 mm' : '0.01"'} when a model probability isn't available.` : ''} Tap a date for its hourly forecast.</p>`;
 }
 
 function typeLegend() {
@@ -1703,15 +1724,15 @@ async function renderHourly(r, date) {
   const tot = H.reduce((a, x) => a + x.snowIn, 0), liq = H.reduce((a, x) => a + x.liquidIn, 0);
   document.getElementById('hh').innerHTML = `
     <div class="chiprow" id="chips">${d.dates.map((dt) => `<a class="dchip ${dt === sel ? 'on' : ''}" href="#/resort/${r.id}/hourly/${dt}"><span>${dow(dt)}</span><b>${dom(dt)}</b></a>`).join('')}</div>
-    <div class="hh-sum">${dayDate(sel).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} · snow <b>${inch(tot)}</b> · precip <b>${in2(liq)}"</b> </div><div class="hh-sum" style="margin-top:-4px"><a href="#/resort/${r.id}/daily">Day/Night view ›</a></div>
+    <div class="hh-sum">${dayDate(sel).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} · snow <b>${inch(tot)}</b> · precip <b>${in2(liq)}${useCm() ? ' mm' : '"'}</b> </div><div class="hh-sum" style="margin-top:-4px"><a href="#/resort/${r.id}/daily">Day/Night view ›</a></div>
     <div class="card flat"><div class="dd-scroll"><table class="hh">
       <thead><tr><th class="rl">Time</th><th></th><th>Temp</th><th>Feels</th><th>Snow</th><th>Precip</th><th>Wind</th><th>Gust</th><th>Cloud</th><th>Snow lvl</th></tr></thead>
       <tbody>${H.map((x) => `<tr class="${x.snowIn >= 0.1 ? 'hl' : ''}">
         <th class="rl">${hourLabel(x.hour)}</th>
         <td class="wx">${x.icon}</td>
-        <td><b>${x.tempF == null ? '–' : Math.round(x.tempF)}°</b></td>
-        <td>${x.feelsF == null ? '–' : Math.round(x.feelsF)}°</td>
-        <td class="hsnow"><span class="hbar t-${x.snowIn >= 0.05 ? x.type : 'none'}" style="width:${x.snowIn >= 0.05 ? Math.max(4, Math.round((x.snowIn / maxSnow) * 34)) : 0}px"></span>${x.snowIn >= 0.05 ? x.snowIn.toFixed(1) + '"' : '0"'}</td>
+        <td><b>${tRound(x.tempF)}°</b></td>
+        <td>${tRound(x.feelsF)}°</td>
+        <td class="hsnow"><span class="hbar t-${x.snowIn >= 0.05 ? x.type : 'none'}" style="width:${x.snowIn >= 0.05 ? Math.max(4, Math.round((x.snowIn / maxSnow) * 34)) : 0}px"></span>${x.snowIn >= 0.05 ? inch1(x.snowIn) : `0${sfx()}`}</td>
         <td><i class="dot t-${x.type}"></i>${in2(x.liquidIn)}</td>
         <td>${compass(x.dir)} ${x.windMph == null ? '–' : Math.round(x.windMph)}</td>
         <td>${x.gustMph == null ? '–' : Math.round(x.gustMph)}</td>
@@ -3198,9 +3219,9 @@ async function planDrive(dest, dayOffset, chair) {
   const wxRows = [...new Set([...highest, samples[samples.length - 1]])].filter(Boolean).sort((a, b) => a.frac - b.frac).map((s) => {
     const eta = plan.leave + s.frac * plan.driveMin * 60e3;
     const i = Math.max(0, s.hourly.t.findIndex((t) => t > eta) - 1);
-    const snow = s.hourly.snow[i] || 0, temp = Math.round(s.hourly.temp[i]);
+    const snow = s.hourly.snow[i] || 0, temp = tRound(s.hourly.temp[i]);
     return `<div class="ft-wx"><div><b>${esc(s.name)}</b><div class="small muted">${s.elevFt.toLocaleString()} ft · ~${fmtT(eta)}</div></div>
-      <div class="ft-wx-v">${wmoIcon(s.hourly.code[i])} ${temp}°F${snow >= 0.05 ? ` · <b class="${snow >= 0.5 ? 'err' : ''}">${snow.toFixed(1)}"/hr</b>` : ''}</div></div>`;
+      <div class="ft-wx-v">${wmoIcon(s.hourly.code[i])} ${temp}${tUnit()}${snow >= 0.05 ? ` · <b class="${snow >= 0.5 ? 'err' : ''}">${inch1(snow)}/hr</b>` : ''}</div></div>`;
   }).join('');
   body().innerHTML = `
     <section class="card pad ft-verdict">
@@ -3405,7 +3426,7 @@ function applyTuning(id, data) {
 }
 function tuneEverything() { for (const id of Object.keys(state.data || {})) applyTuning(id, state.data[id]); }
 function accuracyText(v) {
-  if (!v) return '';
+  if (!v?.totals) return ''; // (an empty/failed verification response has no totals)
   const pct = v.totals.fWater1 > 0 && v.totals.obsWater > 0 ? Math.round((v.totals.fWater1 / v.totals.obsWater - 1) * 100) : null;
   const bias = pct == null ? '' : Math.abs(pct) < 10 ? 'amounts were on target' : `amounts ran ${Math.abs(pct)}% ${pct > 0 ? 'high' : 'low'}`;
   const caught = v.wetDays ? `${Math.round(v.hitRate1 * v.wetDays / 100)}/${v.wetDays} storm days called a day ahead` : 'no storms to grade yet';
@@ -3419,15 +3440,15 @@ async function fillAccuracy(r) {
   const box = document.getElementById(`acc-${r.id}`); if (!box) return;
   const v = await loadAccuracy(r);
   if (!box.isConnected) return;
-  if (!v) { box.innerHTML = '<span class="small muted">Couldn\'t grade forecasts right now.</span>'; return; }
+  if (!v?.totals) { box.innerHTML = '<span class="small muted">Couldn\'t grade forecasts right now.</span>'; return; }
   const f = calibFactor(v), t = v.totals;
   const grade = !v.wetDays ? '—' : v.hitRate1 >= 90 && (v.falseAlarm1 || 0) <= 15 && Math.abs(t.fWater1 / Math.max(t.obsWater, .01) - 1) < .25 ? 'A' : v.hitRate1 >= 75 ? 'B' : 'C';
   box.innerHTML = `<div class="acc-top"><span class="acc-grade g${grade}">${grade}</span><div><b>Last ${v.days} days vs ${esc(r.snotel.name || 'SNOTEL')}</b><span class="small muted">${esc(accuracyText(v))}</span></div></div>
     <div class="acc-grid">
       <div><i>Storm days caught</i><b>${v.wetDays ? `${v.hitRate1}%` : '—'}</b><small>1 day ahead · ${v.hitRate3 ?? '—'}% 3 days</small></div>
       <div><i>False alarms</i><b>${v.falseAlarm1 ?? 0}%</b><small>1 day ahead · ${v.falseAlarm3 ?? 0}% 3 days</small></div>
-      <div><i>Water forecast</i><b>${t.fWater1}″</b><small>measured ${t.obsWater}″</small></div>
-      <div><i>Typical daily miss</i><b>${v.maeWater1}″</b><small>water · ${v.maeWater3}″ 3 days out</small></div>
+      <div><i>Water forecast</i><b>${wat(t.fWater1)}</b><small>measured ${wat(t.obsWater)}</small></div>
+      <div><i>Typical daily miss</i><b>${wat(v.maeWater1)}</b><small>water · ${wat(v.maeWater3)} 3 days out</small></div>
     </div>
     <p class="small muted" style="margin:8px 0 0">${f ? (tuneOn() ? `Tuned: snowfall here is scaled ×${f.toFixed(2)} from this record.` : `Tuning would scale snowfall ×${f.toFixed(2)} here. Turn it on in Settings → Forecast accuracy.`) : 'Not enough storms yet to tune this mountain.'} Snow gauges under-catch wind-blown snow, so “high” can partly be the gauge.</p>`;
 }
@@ -3597,7 +3618,7 @@ async function accountBoot() {
   if (acct.currentUser()) { const r = await acct.pullSettings().catch(() => null); if (r === 'applied') location.reload(); }
 }
 
-const BUILD = 121; // keep in step with the service-worker cache version (sw.js)
+const BUILD = 123; // keep in step with the service-worker cache version (sw.js)
 async function renderSettings() {
   const prefs = getPrefs();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -3620,6 +3641,12 @@ async function renderSettings() {
       <div class="seg-ctl theme-ctl" role="radiogroup" aria-label="Appearance">
         ${[['system', 'Match iPhone'], ['light', 'Light'], ['dark', 'Dark'], ['time', 'Time of day']].map(([k, v]) => `<button data-theme-opt="${k}" class="${theme === k ? 'on' : ''}" role="radio" aria-checked="${theme === k}">${v}</button>`).join('')}
       </div>
+      <div class="seg-ctl unit-ctl" role="radiogroup" aria-label="Temperature unit" style="margin-top:8px">
+        ${[['F', 'Fahrenheit °F'], ['C', 'Celsius °C']].map(([k, v]) => `<button data-unit-opt="${k}" class="${(useC() ? 'C' : 'F') === k ? 'on' : ''}" role="radio" aria-checked="${(useC() ? 'C' : 'F') === k}">${v}</button>`).join('')}
+      </div>
+      <div class="seg-ctl unit-ctl" role="radiogroup" aria-label="Snow unit" style="margin-top:8px">
+        ${[['in', 'Inches "'], ['cm', 'Centimeters cm']].map(([k, v]) => `<button data-len-opt="${k}" class="${(useCm() ? 'cm' : 'in') === k ? 'on' : ''}" role="radio" aria-checked="${(useCm() ? 'cm' : 'in') === k}">${esc(v)}</button>`).join('')}
+      </div>
       <p class="small muted">${theme === 'system' ? 'Follows your iPhone\'s Light/Dark setting.' : theme === 'time' ? 'Light from 7 AM to 6 PM, dark the rest of the time.' : ''}</p>
     </section>
     <section class="section stack">
@@ -3630,7 +3657,7 @@ async function renderSettings() {
     <section class="section stack">
       <h3>Powder alerts · when to alert</h3>
       <label>Notify me when a resort's summit forecast hits
-        <select id="thr">${[3, 4, 6, 8, 10, 12, 18, 24].map((v) => `<option value="${v}" ${v === prefs.threshold ? 'selected' : ''}>${v}"</option>`).join('')}</select>
+        <select id="thr">${[3, 4, 6, 8, 10, 12, 18, 24].map((v) => `<option value="${v}" ${v === prefs.threshold ? 'selected' : ''}>${inch(v)}</option>`).join('')}</select>
         in a single day, within the next
         <select id="win">${[1, 2, 3, 5, 7].map((v) => `<option value="${v}" ${v === prefs.withinDays ? 'selected' : ''}>${v} day${v > 1 ? 's' : ''}</option>`).join('')}</select>
       </label>
@@ -3668,6 +3695,14 @@ async function renderSettings() {
   app.querySelectorAll('[data-theme-opt]').forEach((b) => b.addEventListener('click', () => {
     try { localStorage.setItem('wp:theme:v1', b.dataset.themeOpt); } catch {}
     window.wpTheme?.(); renderSettings();
+  }));
+  app.querySelectorAll('[data-len-opt]').forEach((b) => b.addEventListener('click', () => {
+    try { localStorage.setItem(LEN_KEY, b.dataset.lenOpt); } catch {}
+    renderSettings(); miniToast(b.dataset.lenOpt === 'cm' ? 'Snow in centimeters' : 'Snow in inches');
+  }));
+  app.querySelectorAll('[data-unit-opt]').forEach((b) => b.addEventListener('click', () => {
+    try { localStorage.setItem(UNIT_KEY, b.dataset.unitOpt); } catch {}
+    renderSettings(); miniToast(b.dataset.unitOpt === 'C' ? 'Temperatures in °C' : 'Temperatures in °F');
   }));
   document.getElementById('intro-on')?.addEventListener('change', (e) => { try { localStorage.setItem('wp:intro:v1', e.target.checked ? '1' : '0'); } catch {} miniToast(e.target.checked ? 'Opening animation on' : 'Opening animation off'); });
   document.getElementById('set-av')?.addEventListener('click', () => openAvatarBuilder(() => renderSettings()));

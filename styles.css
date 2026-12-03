@@ -1309,3 +1309,4 @@ body:has(#homedock) main { padding-top: 6px; }
    riding high — nudge it down so the letters (not the image box) are centered; the descender hangs below */
 .epicword { transform: translateY(14%); }
 .passchip.epic { padding: 2px 5px 2.5px; }
+.unit-ctl button { flex: 1; }

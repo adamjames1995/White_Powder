@@ -405,11 +405,12 @@ function bluebirdChip(s) {
   const d = s?.days?.[0]; if (!d || !Number.isFinite(d.dayCloud) || d.dayCloud > 25 || (d.daySnowIn || 0) >= 0.5 || new Date().getHours() >= 16) return '';
   return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG} Bluebird</span>`;
 }
+const SHORT_Q = { 'packed-powder': 'Packed', wet: 'Wet', corn: 'Corn' };
 function scoreChip(r) {
   const b = bestDay(r); if (!b) return '';
   return `<span class="psrow" role="button" tabindex="0" data-pscore="${r.id}" aria-label="Powder Score ${b.score}, ${b.label}, ${dayName(b.date)}. Tap for details">
     <span class="pscore ${scoreCls(b.score)}"><b>${b.score}</b></span>
-    <span class="psr-t"><span class="psr-g"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[b.quality?.label, `👥 ${b.crowd.label}`].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${esc(x)}</span>`).join('')}</span>
+    <span class="psr-t"><span class="psr-g"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, `👥 ${b.crowd.label}`].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${esc(x)}</span>`).join('')}</span>
     <span class="psr-i" aria-hidden="true">ⓘ</span></span>`;
 }
 /** Tap a card's score: what the score means for that day, plus conditions on the mountain right now. */

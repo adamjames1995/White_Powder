@@ -403,7 +403,7 @@ const scoreCls = (s) => (s >= 80 ? 'epic' : s >= 65 ? 'great' : s >= 50 ? 'good'
 const localIso = (off) => { const x = new Date(); x.setDate(x.getDate() + off); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 const dayName = (date) => (date === localIso(0) ? 'Today' : date === localIso(1) ? 'Tmrw' : date === localIso(-1) ? 'Yday' : new Date(`${date}T12:00`).toLocaleDateString('en-US', { weekday: 'short' }));
 // Original little bluebird mark, shown when today's ski hours look clear (≤25 % cloud, no snow falling).
-const BLUEBIRD_SVG = `<svg class="bbird" viewBox="0 0 32 24" aria-hidden="true"><circle cx="25" cy="6" r="5" fill="#ffd34d"/><path d="M3 15c3-6 9-9 15-8 3-4 8-4 10-1l-3 2c1 4-2 9-8 10-4 1-9 0-14-3z" fill="#3b9bff"/><path d="M9 12c3 0 6 1 8 4-4 1-8 0-11-2z" fill="#1f6fd1"/><path d="M27 9l4 1-4 1z" fill="#f59e0b"/><circle cx="23.5" cy="9" r="1.1" fill="#0b1b33"/><path d="M5 19c4 2 9 2 13 1" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".7"/></svg>`;
+const BLUEBIRD_SVG = '<img class="bbird" src="/media/bluebird.png" alt="" aria-hidden="true">';
 function bluebirdChip(s) {
   const d = s?.days?.[0]; if (!d || !Number.isFinite(d.dayCloud) || d.dayCloud > 25 || (d.daySnowIn || 0) >= 0.5 || new Date().getHours() >= 16) return '';
   return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG} Bluebird</span>`;

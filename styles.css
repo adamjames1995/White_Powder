@@ -1440,3 +1440,39 @@ html[data-theme="light"] .crowd.c-quiet { color: #15803d; } html[data-theme="lig
 .rc-head .psrow .pscore { width: 24px; height: 24px; }
 .rc-head .rc-title { height: 100px; } .rc-head .rc-side { max-height: 100px; }
 .bbird { width: 17px; height: 15px; object-fit: contain; vertical-align: -2px; margin-right: 2px; }
+/* ---------- sky backdrop on cards when it isn't snowing: sun, drifting clouds, fog ---------- */
+.card.rc > .sky { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.sky.clear { background: linear-gradient(205deg, rgba(70,150,255,.22) 0%, rgba(70,150,255,.08) 35%, transparent 60%); }
+.sky.partly { background: linear-gradient(205deg, rgba(90,160,240,.12) 0%, transparent 50%); }
+.sky-sun { position: absolute; top: -70px; right: -70px; width: 190px; height: 190px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,222,120,.55) 0%, rgba(255,205,90,.22) 22%, rgba(255,200,90,.07) 45%, transparent 66%);
+  animation: wp-sun 7s ease-in-out infinite alternate; }
+.sky.partly .sky-sun { opacity: .7; }
+.sky-sun::after { content: ''; position: absolute; inset: 22%; border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(255,226,140,.13) 0deg 4deg, transparent 4deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 30%, transparent 70%); mask: radial-gradient(circle, #000 30%, transparent 70%);
+  animation: wp-rays 80s linear infinite; }
+@keyframes wp-sun { from { transform: scale(1); opacity: .85; } to { transform: scale(1.08); opacity: 1; } }
+@keyframes wp-rays { to { transform: rotate(360deg); } }
+.sky .cl { position: absolute; left: 0; width: 84px; height: 22px; border-radius: 22px; background: rgba(225,232,242,.10); filter: blur(1.5px);
+  animation: wp-drift linear infinite; }
+.sky .cl::before, .sky .cl::after { content: ''; position: absolute; border-radius: 50%; background: inherit; }
+.sky .cl::before { width: 38px; height: 34px; left: 14px; top: -16px; }
+.sky .cl::after { width: 30px; height: 26px; left: 42px; top: -10px; }
+.sky .c1 { top: 18px; animation-duration: 95s; animation-delay: -20s; }
+.sky .c2 { top: 46px; transform: scale(.8); animation-duration: 120s; animation-delay: -75s; opacity: .8; }
+.sky .c3 { top: 10px; animation-duration: 110s; animation-delay: -55s; opacity: .9; }
+.sky .c4 { top: 70px; animation-duration: 140s; animation-delay: -110s; opacity: .6; }
+.sky.cloudy .cl { background: rgba(200,208,220,.11); }
+@keyframes wp-drift { from { transform: translateX(-130px); } to { transform: translateX(420px); } }
+.sky .fogb { position: absolute; left: -40%; width: 180%; height: 46px; border-radius: 50%; background: rgba(215,224,235,.10); filter: blur(10px);
+  animation: wp-fog ease-in-out infinite alternate; }
+.sky .f1 { top: 12%; animation-duration: 18s; } .sky .f2 { top: 42%; animation-duration: 24s; animation-delay: -8s; opacity: .8; } .sky .f3 { top: 72%; animation-duration: 21s; animation-delay: -4s; }
+@keyframes wp-fog { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
+html[data-theme="light"] .sky .cl { background: rgba(120,135,155,.12); } html[data-theme="light"] .sky .fogb { background: rgba(140,150,165,.14); }
+@media (prefers-reduced-motion: reduce) { .sky * , .sky *::after { animation: none !important; } }
+.sky .cl { background: rgba(230,236,245,.17); filter: blur(2px); }
+.sky.cloudy .cl { background: rgba(205,214,228,.18); }
+.sky.cloudy { background: linear-gradient(180deg, rgba(150,162,180,.10), transparent 55%); }
+.sky .fogb { background: rgba(220,228,238,.16); }
+.sky.fog { background: linear-gradient(180deg, rgba(190,200,212,.10), rgba(190,200,212,.06)); }

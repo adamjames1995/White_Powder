@@ -406,7 +406,7 @@ const dayName = (date) => (date === localIso(0) ? 'Today' : date === localIso(1)
 const BLUEBIRD_SVG = '<img class="bbird" src="/media/bluebird.png" alt="" aria-hidden="true">';
 function bluebirdChip(s) {
   const d = s?.days?.[0]; if (!d || !Number.isFinite(d.dayCloud) || d.dayCloud > 25 || (d.daySnowIn || 0) >= 0.5 || new Date().getHours() >= 16) return '';
-  return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG} Bluebird</span>`;
+  return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG}</span>`;
 }
 const SHORT_Q = { 'packed-powder': 'Packed', wet: 'Wet', corn: 'Corn' };
 /** One weather icon for a ski day (9a–3p): precip first, then wind, then sky. */
@@ -816,7 +816,7 @@ function renderHome() {
     const wx = weatherNow(s);
     return `
       <div class="swc" data-id="${r.id}">${delBtn(r)}<a class="card rc${wx ? ' snowing' : ''}" href="#/resort/${r.id}">
-        ${wx ? precipFx(wx) : ''}
+        ${wx ? precipFx(wx) : skyFx(skyNow(s))}
         <div class="rc-head">
           ${badge(r, 'sm')}
           <div class="rc-title">
@@ -961,6 +961,22 @@ function precipFx(wx) {
   return `<div class="flakes ${wx.kind}" aria-hidden="true">${flakes}${drops}</div>`;
 }
 
+/** Not snowing: a subtle sky backdrop for the card — sun, drifting clouds or fog — from current conditions. */
+function skyNow(s) {
+  const c = s?.current; if (!c || !Number.isFinite(c.cloudPct)) return null;
+  const h = new Date().getHours(), day = h >= 7 && h < 17;
+  if (Number.isFinite(c.rh) && c.rh >= 97 && c.cloudPct >= 85) return 'fog';
+  if (c.cloudPct <= 25) return day ? 'clear' : null;
+  if (c.cloudPct <= 60) return day ? 'partly' : 'cloudy';
+  return 'cloudy';
+}
+function skyFx(kind) {
+  if (!kind) return '';
+  const sun = kind === 'clear' || kind === 'partly' ? '<span class="sky-sun"></span>' : '';
+  const clouds = kind === 'partly' ? '<i class="cl c1"></i><i class="cl c2"></i>' : kind === 'cloudy' ? '<i class="cl c1"></i><i class="cl c2"></i><i class="cl c3"></i><i class="cl c4"></i>' : '';
+  const fog = kind === 'fog' ? '<b class="fogb f1"></b><b class="fogb f2"></b><b class="fogb f3"></b>' : '';
+  return `<div class="sky ${kind}" aria-hidden="true">${sun}${clouds}${fog}</div>`;
+}
 function toggleFav(id) {
   FAVS.has(id) ? FAVS.delete(id) : FAVS.add(id);
   saveFavorites(FAVS);

@@ -1,4 +1,5 @@
 import { redis } from './_redis.js';
+import { GEN_FEEDS } from './_feeds.js';
 // Live lift status read straight from each resort's own lift-status feed
 // (same sources Liftie uses: mtnpowder.com JSON for Alterra resorts, the TerrainStatusFeed on Vail Resorts pages).
 import vm from 'node:vm';
@@ -28,8 +29,8 @@ async function get(url, accept = '*/*') {
 }
 
 const MAP = {
-  open: 'open', opened: 'open', o: 'open', y: 'open', yes: 'open', 1: 'open',
-  closed: 'closed', close: 'closed', closedfortheday: 'closed', closedforseason: 'closed', n: 'closed', no: 'closed', 0: 'closed', 3: 'closed',
+  open: 'open', opened: 'open', o: 'open', y: 'open', yes: 'open', 1: 'open', true: 'open', green: 'open', ok: 'open', operating: 'open', running: 'open',
+  closed: 'closed', close: 'closed', false: 'closed', red: 'closed', x: 'closed', notoperating: 'closed', closedfortheday: 'closed', closedforseason: 'closed', n: 'closed', no: 'closed', 0: 'closed', 3: 'closed',
   hold: 'hold', onhold: 'hold', windhold: 'hold', weatherhold: 'hold', maintenancehold: 'hold', mechanicalhold: 'hold', standby: 'hold', delayed: 'hold',
   scheduled: 'scheduled', expected: 'scheduled', anticipated: 'scheduled', 2: 'scheduled',
 };
@@ -129,14 +130,39 @@ export function summarize(lifts) {
   };
 }
 
+// Every resort we know a feed for: our hand-tuned ones first, then the generated table.
+const ALL = { ...Object.fromEntries(Object.entries(GEN_FEEDS).map(([k, v]) => [k, v.type === 'mtnpowder' ? { ...v, id: v.feed } : v])), ...FEEDS };
+const km = (a, b) => { const R = 6371, t = Math.PI / 180, dLa = (b[1] - a[1]) * t, dLo = (b[0] - a[0]) * t;
+  const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * t) * Math.cos(b[1] * t) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
+const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+/** Find the feed for a resort by id, else by location (within 12 km) — names help break ties. */
+export function resolveFeed(id, lat, lon, name) {
+  if (id && ALL[id]) return [id, ALL[id]];
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [id, null];
+  let best = null;
+  for (const [k, v] of Object.entries(GEN_FEEDS)) {
+    if (!v.ll) continue;
+    const d = km([lon, lat], v.ll) - (name && (norm(v.name).includes(norm(name).slice(0, 6)) || norm(name).includes(norm(v.name).slice(0, 6))) ? 6 : 0);
+    if (d < 12 && (!best || d < best[0])) best = [d, k];
+  }
+  return best ? [best[1], ALL[best[1]]] : [id, null];
+}
+const dig = (o, path) => String(path || '').split('.').filter(Boolean).reduce((a, k) => (a == null ? a : a[k]), o);
+function fromJsonFeed(data, f) {
+  let list = f.list ? dig(data, f.list) : data;
+  if (list && !Array.isArray(list) && typeof list === 'object') list = Object.values(list);
+  return (Array.isArray(list) ? list : []).map((l) => ({ name: String(dig(l, f.nameKey) || '').trim(), raw: String(dig(l, f.statusKey) ?? ''), status: coerce(dig(l, f.statusKey)), wait: null, type: '' })).filter((l) => l.name);
+}
+
 export default async function handler(req, res) {
-  const id = String(req.query.id || '').replace(/[^a-z0-9-]/gi, '');
-  const feed = FEEDS[id];
+  const [id, feed] = resolveFeed(String(req.query.id || '').replace(/[^a-z0-9-]/gi, ''), parseFloat(req.query.lat), parseFloat(req.query.lon), String(req.query.name || ''));
   if (!feed) { res.setHeader('Cache-Control', 's-maxage=86400'); return res.status(200).json({ found: false }); }
   try {
     let lifts;
     if (feed.type === 'mtnpowder') lifts = fromMtnpowder(JSON.parse(await get(`https://mtnpowder.com/feed/${feed.id}/lifts`, 'application/json')));
+    else if (feed.type === 'json') lifts = fromJsonFeed(JSON.parse(await get(feed.url, 'application/json')), feed);
     else lifts = fromVailHtml(await get(feed.url, 'text/html'));
+    if (!lifts.length) throw new Error('feed returned no lifts');
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
     const sum = summarize(lifts);
     if (feed.totalLifts && sum.total < feed.totalLifts) { sum.closed += feed.totalLifts - sum.total; sum.total = feed.totalLifts; }

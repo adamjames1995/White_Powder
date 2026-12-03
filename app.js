@@ -1023,8 +1023,7 @@ const statusCache = new Map();
 async function loadStatus(r) {
   const c = statusCache.get(r.id);
   if (c && Date.now() - c.at < 5 * 60e3) return c.data;
-  if (!r.liftie) { statusCache.set(r.id, { at: Date.now(), data: { found: false } }); return { found: false }; }
-  const q = `id=${encodeURIComponent(r.liftie)}`;
+  const q = `id=${encodeURIComponent(r.liftie || '')}&lat=${(+r.lat).toFixed(4)}&lon=${(+r.lon).toFixed(4)}&name=${encodeURIComponent(r.name)}`;
   let data;
   try { data = await getJSON(`/api/status?${q}`); } catch { data = { error: true }; }
   statusCache.set(r.id, { at: Date.now(), data });
@@ -1084,14 +1083,13 @@ function statusInfo(r) {
     const ranRecently = last && Date.now() - Date.parse(last.at) < (nowMin < h.open ? 20 : 8) * 3600e3; // last evening, or today's session
     if (!during && ranRecently) return { cls: 'open', text: `${last.open}/${last.total} lifts`, note: `${next} · as of ${whenShort(last.at)}`, pctOf: [last.open, last.total], idle: true };
     if (st.scheduled > 0 && !during) return { cls: 'sched', text: `${st.scheduled} lifts scheduled`, note: next };
-    const lastNote = last ? `last open ${whenShort(last.at)}` : '';
-    return { cls: 'closed', text: during ? 'Closed today' : 'Lifts closed', note: [why, lastNote, 'check resort for reopening'].filter(Boolean).join(' · ') };
+    return { cls: 'closed', text: during ? 'Closed today' : 'Lifts closed', note: last ? `last open ${whenShort(last.at)}` : why || '' };
   }
   if (future) return { cls: 'closed', text: `Closed · Opens ${when}`, note: opensNote };
   if (!st) return { cls: 'muted', text: 'Checking status…' };
   // Live feed unavailable: only show a count if it's from the last ~day, and label it as old.
-  if (last && Date.now() - Date.parse(last.at) < 24 * 3600e3) return { cls: 'open', text: `${last.open}/${last.total} lifts`, note: `last report ${whenShort(last.at)} · live status unavailable`, pctOf: [last.open, last.total], idle: true };
-  return { cls: 'muted', text: `${op.est ? 'Season usually opens' : 'Season opened'} ${fmtDate(opening)}`, note: `${hrs} · live lift status unavailable` };
+  if (last && Date.now() - Date.parse(last.at) < 24 * 3600e3) return { cls: 'open', text: `${last.open}/${last.total} lifts`, note: `as of ${whenShort(last.at)}`, pctOf: [last.open, last.total], idle: true };
+  return { cls: 'muted', text: st.found === false ? 'No live lift feed' : 'Lift status unavailable', note: hrs };
 }
 
 function statusLine(r) {

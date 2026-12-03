@@ -961,7 +961,8 @@ function weatherNow(s) {
   return { kind: 'light', label: 'Light snow', n: 7 };
 }
 function precipFx(wx) {
-  const flakes = '<i></i>'.repeat(wx.n);
+  // spread however many flakes there are across the whole card width (light snow has only a few)
+  const flakes = Array.from({ length: wx.n }, (_, k) => `<i style="left:${(((k + 0.5) / wx.n) * 100 + ((k * 37) % 7) - 3).toFixed(1)}%"></i>`).join('');
   const drops = wx.kind === 'mix' ? '<b></b>'.repeat(12) : '';
   return `<div class="flakes ${wx.kind}" aria-hidden="true">${flakes}${drops}</div>`;
 }

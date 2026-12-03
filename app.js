@@ -401,7 +401,43 @@ const scoreCls = (s) => (s >= 80 ? 'epic' : s >= 65 ? 'great' : s >= 50 ? 'good'
 const dayName = (date) => { const t = todayIso(); if (date === t) return 'Today'; const d = new Date(`${date}T12:00`); const tm = new Date(); tm.setDate(tm.getDate() + 1); return date === tm.toISOString().slice(0, 10) ? 'Tmrw' : d.toLocaleDateString('en-US', { weekday: 'short' }); };
 function scoreChip(r) {
   const b = bestDay(r); if (!b) return '';
-  return `<span class="pscore ${scoreCls(b.score)}" title="Powder Score — best of the next 3 days"><b>${b.score}</b><i>${dayName(b.date)}</i></span>`;
+  const bits = [b.quality?.label, `${b.crowd.label} crowds`].filter(Boolean).join(' · ');
+  return `<span class="psrow" role="button" tabindex="0" data-pscore="${r.id}" aria-label="Powder Score ${b.score}, ${b.label}, ${dayName(b.date)}. Tap for details">
+    <span class="pscore ${scoreCls(b.score)}"><b>${b.score}</b></span>
+    <span class="psr-t"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tomorrow' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}<span class="psr-s"> · ${esc(bits)}</span></span>
+    <span class="psr-i" aria-hidden="true">ⓘ</span></span>`;
+}
+/** Tap a card's score: what the score means for that day, plus conditions on the mountain right now. */
+function openScoreSheet(r) {
+  const b = bestDay(r); if (!b) return;
+  const d = state.data?.[r.id], s = d?.[getLevel()], cur = s?.current || {}, sumCur = d?.summit?.current || {};
+  const now = dayInsight(r, 0);
+  const st = statusCache.get(r.id)?.data, si = statusInfo(r);
+  const obs = snotelCache.get(r.id), rep = obs && !obs.error && obs.new24In != null;
+  const wx = weatherNow(s || {});
+  const meaning = { Epic: 'Drop everything — deep, good snow and few things in the way.', Great: 'A really good day to go.', Good: 'Worth the trip; some fresh snow or good conditions.', Fair: 'Skiable, nothing special — groomers and sunshine at best.', Meh: 'Probably skip it unless you just want laps.' }[b.label];
+  const row = (k, v) => (v ? `<div class="ss-r"><span>${k}</span><b>${v}</b></div>` : '');
+  const m = modal(`<button class="ss-x" aria-label="Close">✕</button>
+    <div class="ss-top"><span class="pscore xl ${scoreCls(b.score)}"><b>${b.score}</b></span>
+      <div><div class="small muted">${esc(r.name)} · Powder Score</div><h2>${b.label} · ${dayName(b.date) === 'Tmrw' ? 'Tomorrow' : dayName(b.date)}</h2></div></div>
+    <p class="ss-mean">${meaning} It's the best of the next 3 days, scored 0–100 from fresh snow, snow quality, wind holds, temperature, crowds${driveOf(r) != null ? ' and your drive' : ''}.</p>
+    ${whyHtml(b)}
+    <h3 class="dsub2" style="text-align:left">On the mountain now</h3>
+    <div class="ss-grid">
+      ${row('Lifts', si?.text ? esc(si.text) : '')}
+      ${row('Weather', wx ? `${WX_ICON[wx.kind]} ${esc(wx.label)}` : 'Dry')}
+      ${row('Last 24 h', `${inch(rep ? obs.new24In : cur.modeled24In)} ${rep ? '(reported)' : '(est.)'}`)}
+      ${row('Temps', LEVEL_ORDER.map((lv) => { const t = d?.[lv]?.current?.tempF; return Number.isFinite(t) ? `${lv[0].toUpperCase()} ${Math.round(t)}°` : ''; }).filter(Boolean).join(' · '))}
+      ${row('Wind up top', Number.isFinite(sumCur.windMph) ? `${Math.round(sumCur.windMph)} mph${Number.isFinite(sumCur.gustMph) ? `, gusts ${Math.round(sumCur.gustMph)}` : ''}` : '')}
+      ${row('Snow level', Number.isFinite(cur.snowLevelFt) ? `${(Math.round(cur.snowLevelFt / 100) * 100).toLocaleString()}′` : '')}
+      ${row('Surface today', now?.quality ? esc(now.quality.label) : '')}
+      ${row('Crowds today', now ? esc(now.crowd.label) : '')}
+      ${row('Wind holds today', now ? (now.holds.lifts.length ? esc(now.holds.lifts.map((l) => l.name).join(', ')) : 'None expected') : '')}
+    </div>
+    <a class="btn primary" style="margin-top:12px;display:block" href="#/resort/${r.id}">Full forecast ›</a>`);
+  m.classList.add('ss');
+  const close = () => m.remove();
+  m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('.ss-x') || e.target.closest('a')) close(); });
 }
 function plannerSection(r) {
   const d = state.data?.[r.id]; if (!d?.[getLevel()]?.days?.length) return '';
@@ -763,8 +799,9 @@ function renderHome() {
             <h2><span class="rc-name">${esc(r.name)}</span>${passChip(r)}</h2>
             <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : ''}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
+            ${scoreChip(r)}
           </div>
-          <div class="rc-side">${star}${scoreChip(r)}${tempTrio(r)}${pow}</div>
+          <div class="rc-side">${star}${tempTrio(r)}${pow}</div>
         </div>
         <div class="scroller compact" data-strip="${r.id}"></div>
       </a></div>`;
@@ -833,6 +870,10 @@ function renderHome() {
     removeLabel: 'Remove from favorites',
     canRemove: (id) => RESORTS.some((r) => r.id === id),
     onRemove: (id) => { const r = byId(id); removeMountain(id); renderHome(); miniToast(`Removed ${r?.name || 'mountain'} from favorites`); },
+  });
+  bind('[data-pscore]', 'click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const r = byId(e.currentTarget.dataset.pscore); if (r) openScoreSheet(r);
   });
   bind('[data-star]', 'click', (e) => {
     const b = e.currentTarget; if (!e.target.classList.contains('hap')) e.preventDefault(); e.stopPropagation(); // let the haptic switch toggle
@@ -1151,7 +1192,7 @@ function histGroups(history, compact, grp) {
 
 function snowStrip(history, days, l24, scaleMax, labels, compact) {
   const dims = compact ? DIMS.compact : DIMS.normal;
-  const grp = (label, total, n) => `<div class="grp" style="width:${n * dims.col}px"><div class="grp-k">${label}</div><div class="grp-line"><span>${inch(total)}</span></div></div>`;
+  const grp = (label, total, n) => `<div class="grp" style="width:${n * dims.col}px"><div class="grp-k">${label}</div><div class="grp-line"><span>${inch(total)}<small class="grp-in"> ${label.replace('Days ', 'days ')}</small></span></div></div>`;
   const fcGroups = [0, 5, 10].filter((g) => g < days.length).map((g) => {
     const n = Math.min(5, days.length - g);
     return grp(compact ? `Days ${g + 1}-${g + n}` : `Next ${g + 1}-${g + n} Days`, sumDays(days, g, 5), n);

@@ -94,7 +94,12 @@ function powderDay(days, prefs) {
 function loadCached() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-    if (c?.data) state = { data: c.data, fetchedAt: c.fetchedAt, dataAt: c.dataAt || {}, error: null };
+    if (c?.data) {
+      // Forecasts saved before a data upgrade (e.g. no sky fields yet) still show instantly, but count as stale
+      // so they're refetched right away instead of waiting out the normal refresh interval.
+      const old = Object.values(c.data).some((d) => d?.base?.current && !('cloudPct' in d.base.current));
+      state = { data: c.data, fetchedAt: old ? 0 : c.fetchedAt, dataAt: old ? {} : c.dataAt || {}, error: null };
+    }
   } catch {}
 }
 

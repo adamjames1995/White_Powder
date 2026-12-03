@@ -569,6 +569,9 @@ function morphHome(html) {
       if (o) { // card text changed: take the new card but keep the already-drawn snow strip (no re-draw / flash)
         const sig = sigOf(n), os = o.querySelector('.scroller[data-strip]'), ns = n.querySelector('.scroller[data-strip]');
         if (os && ns && os.dataset.mounted) ns.replaceWith(os);
+        // and the resort logo: a fresh <img> reloads and blinks, so move the existing one over when it's the same logo
+        const ob = o.querySelector('.badge'), nb = n.querySelector('.badge');
+        if (ob && nb && ob.className === nb.className && ob.dataset.logo === nb.dataset.logo) nb.replaceWith(ob);
         n.dataset.sig = sig; return n;
       }
     } else {
@@ -795,7 +798,7 @@ function legendKey() {
 
 function badge(r, cls = '') {
   const initials = r.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2);
-  return `<div class="badge ${cls}" aria-hidden="true">${esc(initials)}<img src="${logoUrl(r)}" alt="" loading="lazy" onerror="this.remove()"/></div>`;
+  return `<div class="badge ${cls}" data-logo="${esc(logoUrl(r))}" aria-hidden="true">${esc(initials)}<img src="${logoUrl(r)}" alt="" loading="lazy" onerror="this.remove()"/></div>`;
 }
 
 /** (Re)render every strip container on the page, keeping scroll position after the first mount. */

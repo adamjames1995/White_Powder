@@ -818,7 +818,7 @@ function legendKey() {
 
 function badge(r, cls = '') {
   const initials = r.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2);
-  return `<div class="badge ${cls}" data-logo="${esc(logoUrl(r))}" aria-hidden="true">${esc(initials)}<img src="${logoUrl(r)}" alt="" loading="lazy" onerror="this.remove()"/></div>`;
+  return `<div class="badge ${cls}" data-logo="${esc(logoUrl(r))}" aria-hidden="true">${esc(initials)}<img src="${logoUrl(r)}" alt="" loading="lazy" decoding="sync" onerror="this.remove()"/></div>`;
 }
 
 /** (Re)render every strip container on the page, keeping scroll position after the first mount. */
@@ -3597,6 +3597,7 @@ async function accountBoot() {
   if (acct.currentUser()) { const r = await acct.pullSettings().catch(() => null); if (r === 'applied') location.reload(); }
 }
 
+const BUILD = 120; // keep in step with the service-worker cache version (sw.js)
 async function renderSettings() {
   const prefs = getPrefs();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -3648,7 +3649,8 @@ async function renderSettings() {
       ${pushOK && sub ? `<div class="note">✓ Alerts are on for this device.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="test">Send test alert</button><button class="btn" id="disable">Turn off</button></div>` : ''}
       <div id="push-msg" class="small"></div>
-    </section>`;
+    </section>  <p class="small muted" style="text-align:center;margin:18px 0 6px">Build ${BUILD}</p>
+  `;
 
   const msg = (t, err) => { const m = document.getElementById('push-msg'); m.textContent = t; m.className = `small ${err ? 'err' : 'secondary'}`; };
   const readPrefs = () => ({

@@ -1297,4 +1297,11 @@ body:has(#homedock) main { padding-top: 6px; }
 .rc-head .ttrio { line-height: 1.08; margin-top: 0; }
 .rc-head .powstack { margin-top: 1px; }
 .rc-head .ttrio { line-height: 1; }
-.rc-head .rc-side .star { line-height: 18px; height: 18px; }
+.rc-head .rc-side .star { line-height: 18px; height: 18px; }/* resort logos: own compositing layer + sync decode so a card repaint (elevation switch) never shows a blank tile */
+.badge { isolation: isolate; }
+.badge img { transform: translateZ(0); backface-visibility: hidden; }
+/* star sits top-right, mirroring the logo top-left: same inset from the card edge, centered on the name line;
+   temps and the powder alert right-align under it */
+.rc-head .rc-side { align-items: flex-end; min-width: 0; }
+.rc-head .rc-side .star { padding: 0; margin: 0 -1px 0 0; }
+.rc-head .rc-side .powstack { justify-items: end; }

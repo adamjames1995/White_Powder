@@ -399,12 +399,17 @@ function bestDay(r) {
 }
 const scoreCls = (s) => (s >= 80 ? 'epic' : s >= 65 ? 'great' : s >= 50 ? 'good' : s >= 35 ? 'fair' : 'meh');
 const dayName = (date) => { const t = todayIso(); if (date === t) return 'Today'; const d = new Date(`${date}T12:00`); const tm = new Date(); tm.setDate(tm.getDate() + 1); return date === tm.toISOString().slice(0, 10) ? 'Tmrw' : d.toLocaleDateString('en-US', { weekday: 'short' }); };
+// Original little bluebird mark, shown when today's ski hours look clear (≤25 % cloud, no snow falling).
+const BLUEBIRD_SVG = `<svg class="bbird" viewBox="0 0 32 24" aria-hidden="true"><circle cx="25" cy="6" r="5" fill="#ffd34d"/><path d="M3 15c3-6 9-9 15-8 3-4 8-4 10-1l-3 2c1 4-2 9-8 10-4 1-9 0-14-3z" fill="#3b9bff"/><path d="M9 12c3 0 6 1 8 4-4 1-8 0-11-2z" fill="#1f6fd1"/><path d="M27 9l4 1-4 1z" fill="#f59e0b"/><circle cx="23.5" cy="9" r="1.1" fill="#0b1b33"/><path d="M5 19c4 2 9 2 13 1" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".7"/></svg>`;
+function bluebirdChip(s) {
+  const d = s?.days?.[0]; if (!d || !Number.isFinite(d.dayCloud) || d.dayCloud > 25 || (d.daySnowIn || 0) >= 0.5 || new Date().getHours() >= 16) return '';
+  return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG} Bluebird</span>`;
+}
 function scoreChip(r) {
   const b = bestDay(r); if (!b) return '';
-  const bits = [b.quality?.label, `${b.crowd.label} crowds`].filter(Boolean).join(' · ');
   return `<span class="psrow" role="button" tabindex="0" data-pscore="${r.id}" aria-label="Powder Score ${b.score}, ${b.label}, ${dayName(b.date)}. Tap for details">
     <span class="pscore ${scoreCls(b.score)}"><b>${b.score}</b></span>
-    <span class="psr-t"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tomorrow' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}<span class="psr-s"> · ${esc(bits)}</span></span>
+    <span class="psr-t"><span class="psr-g"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[b.quality?.label, `👥 ${b.crowd.label}`].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${esc(x)}</span>`).join('')}</span>
     <span class="psr-i" aria-hidden="true">ⓘ</span></span>`;
 }
 /** Tap a card's score: what the score means for that day, plus conditions on the mountain right now. */
@@ -798,7 +803,7 @@ function renderHome() {
           ${badge(r, 'sm')}
           <div class="rc-title">
             <h2><span class="rc-name">${esc(r.name)}</span>${passChip(r)}</h2>
-            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : ''}</div>
+            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : bluebirdChip(s)}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
             ${scoreChip(r)}
           </div>

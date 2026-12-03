@@ -34,6 +34,10 @@ const stage = (s) => window.__wpStage?.(s);
 const app = document.getElementById('app');
 const refreshBtn = document.getElementById('refresh');
 const CACHE_KEY = 'wp:forecast:v5';
+const skyCache = new Map(); // `${id}:${level}` → { cloud, rh, code, at }
+const skyQ = { pending: new Map(), timer: 0 };
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem('wp:sky:v1') || '{}'))) if (Date.now() - v.at < 3600e3) skyCache.set(k, v); } catch {}
+
 const PREFS_KEY = 'snowline:prefs:v1';
 const FRESH_MS = 30 * 60 * 1000;
 
@@ -444,7 +448,7 @@ function openScoreSheet(r) {
   const now = dayInsight(r, 0);
   const st = statusCache.get(r.id)?.data, si = statusInfo(r);
   const obs = snotelCache.get(r.id), rep = obs && !obs.error && obs.new24In != null;
-  const wx = weatherNow(s || {});
+  const wx = weatherNow(s || {}, r);
   const meaning = { Epic: 'Drop everything — deep, good snow and few things in the way.', Great: 'A really good day to go.', Good: 'Worth the trip; some fresh snow or good conditions.', Fair: 'Skiable, nothing special — groomers and sunshine at best.', Meh: 'Probably skip it unless you just want laps.' }[b.label];
   const row = (k, v) => (v ? `<div class="ss-r"><span>${k}</span><b>${v}</b></div>` : '');
   const m = modal(`<button class="ss-x" aria-label="Close">✕</button>
@@ -820,15 +824,15 @@ function renderHome() {
     // so flipping Base / Mid / Summit never changes its height.
     const pds = LEVEL_IDS.map((lv) => { const sl = state.data[r.id]?.[lv]; return prefs.resorts.includes(r.id) && sl ? powderDay(sl.days, prefs) : null; });
     const pow = pds.some(Boolean) ? `<div class="powstack">${pds.map((p, i) => `<span class="powmini${LEVEL_IDS[i] === getLevel() ? ' on' : ''}"${p ? ` title="Powder alert: ${inch(p.snow)} ${dow(p.date)}">❄${inch(p.snow)}<b>${dow(p.date)}</b>` : '>'}</span>`).join('')}</div>` : '';
-    const wx = weatherNow(s);
+    const wx = weatherNow(s, r);
     return `
       <div class="swc" data-id="${r.id}">${delBtn(r)}<a class="card rc${wx ? ' snowing' : ''}" href="#/resort/${r.id}">
-        ${wx ? precipFx(wx) : skyFx(skyNow(s))}
+        ${wx ? precipFx(wx) : skyFx(skyNow(s, r))}
         <div class="rc-head">
           ${badge(r, 'sm')}
           <div class="rc-title">
             <h2><span class="rc-name">${esc(r.name)}</span>${passChip(r)}</h2>
-            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : bluebirdChip(s) || skyChip(skyNow(s))}</div>
+            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : bluebirdChip(s) || skyChip(skyNow(s, r))}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
             ${scoreChip(r)}
           </div>
@@ -924,6 +928,7 @@ function renderHome() {
   });
   bind('#sethome', 'click', async () => { if (await askHome()) renderHome(); });
   if (needsHome) ensureDrive(list);
+  ensureSky(list);
   mountStrips(false);
   list = list.filter((r) => !r.placeholder);
   list.forEach((r) => loadObs(r).then(async () => {
@@ -952,7 +957,16 @@ function tempTrio(r, { big = false } = {}) {
   return `<div class="ttrio${big ? ' big' : ''}" title="Temperature now">${LEVEL_ORDER.map((k, i) => `<span class="tt ${k === lvl ? 'on' : ''}"><i>${big ? LEVELS[k] : LEVELS[k][0]}</i><b class="${cls(t[i])}">${t[i] == null ? '–' : `${tRound(t[i])}°`}</b>${big ? `<small>${Number(ftOf[k] || 0).toLocaleString()}′</small>` : ''}</span>`).join('')}</div>`;
 }
 
-function weatherNow(s) {
+const LIVE_WX = { 71: ['light', 'Light snow', 7], 77: ['light', 'Snow grains', 7], 85: ['light', 'Snow showers', 7], 73: ['mod', 'Snowing', 16], 75: ['heavy', 'Heavy snow', 28], 86: ['heavy', 'Heavy snow showers', 28],
+  61: ['mix', 'Light rain', 12], 63: ['mix', 'Rain', 12], 65: ['mix', 'Heavy rain', 12], 66: ['mix', 'Freezing rain', 12], 67: ['mix', 'Freezing rain', 12], 80: ['mix', 'Rain showers', 12], 81: ['mix', 'Rain showers', 12], 82: ['mix', 'Rain showers', 12], 51: ['mix', 'Drizzle', 12], 53: ['mix', 'Drizzle', 12], 55: ['mix', 'Drizzle', 12], 56: ['mix', 'Freezing drizzle', 12], 57: ['mix', 'Freezing drizzle', 12] };
+/** What's falling right now. The live "current" weather code (refreshed every 20 min) wins over the forecast blend. */
+function weatherNow(s, r) {
+  const live = r ? skyCache.get(`${r.id}:${getLevel()}`) : null;
+  if (live && Number.isFinite(live.code)) {
+    const w = LIVE_WX[live.code]; if (!w) return null;
+    const gust = s?.current?.gustMph || 0;
+    return w[0] === 'heavy' && gust >= 35 ? { kind: 'blizzard', label: 'Blizzard', n: 40 } : { kind: w[0], label: w[1], n: w[2] };
+  }
   const c = s.current || {};
   const snow = c.snowNowIn || 0, liq = c.nowPrecip?.liquidIn || 0, rain = c.nowPrecip?.rainShare || 0;
   if (liq >= 0.01 && rain > 0.25 && rain <= 0.85) return { kind: 'mix', label: 'Rain/snow', n: 12 };
@@ -970,9 +984,37 @@ function precipFx(wx) {
 }
 
 /** Not snowing: a subtle sky backdrop for the card — sun, drifting clouds or fog — from current conditions. */
-function skyNow(s) {
-  const c = s?.current; if (!c || !Number.isFinite(c.cloudPct)) return null;
+// Current sky per resort+elevation from one cheap batched "current conditions" call (independent of the big
+// forecast download, so it's never stuck on an old cached forecast). Weather codes 45/48 are reported fog.
+function ensureSky(list) {
+  const lvl = getLevel();
+  for (const r of list) {
+    if (!r || r.placeholder || !Number.isFinite(r.lat)) continue;
+    const k = `${r.id}:${lvl}`, c = skyCache.get(k);
+    if ((!c || Date.now() - c.at > 20 * 60e3) && !skyQ.pending.has(k)) skyQ.pending.set(k, { r, lvl });
+  }
+  if (skyQ.pending.size && !skyQ.timer) skyQ.timer = setTimeout(flushSky, 150);
+}
+async function flushSky() {
+  skyQ.timer = 0;
+  const items = [...skyQ.pending.entries()].slice(0, 80);
+  items.forEach(([k]) => skyQ.pending.delete(k));
+  if (skyQ.pending.size) skyQ.timer = setTimeout(flushSky, 300);
+  const q = `latitude=${items.map(([, x]) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map(([, x]) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map(([, x]) => Math.round(levelFt(x.r, x.lvl) / 3.28084)).join(',')}&current=cloud_cover,relative_humidity_2m,weather_code&timezone=auto`;
+  let arr = null;
+  try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; }
+  catch { try { const j = await getJSON(`/api/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; } catch {} }
+  if (!arr) return;
+  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, at: Date.now() }); });
+  try { localStorage.setItem('wp:sky:v1', JSON.stringify(Object.fromEntries(skyCache))); } catch {}
+  if (location.hash.length <= 2) rerenderHomeSoon(); else if (location.hash.startsWith('#/resort/')) { const r = byId(location.hash.split('/')[2]); const t = document.querySelector('.dtitle'); if (r && t && !t.querySelector('.sky,.flakes')) { const k = skyNow(state.data?.[r.id]?.[getLevel()], r); if (k) t.insertAdjacentHTML('afterbegin', skyFx(k)); } }
+}
+function skyNow(s, r) {
+  const live = r ? skyCache.get(`${r.id}:${getLevel()}`) : null;
+  const c = live ? { cloudPct: live.cloud, rh: live.rh, code: live.code } : s?.current;
+  if (!c || !Number.isFinite(c.cloudPct)) return null;
   const h = new Date().getHours(), day = h >= 7 && h < 17;
+  if (c.code === 45 || c.code === 48) return 'fog';
   if (Number.isFinite(c.rh) && c.rh >= 94 && c.cloudPct >= 90) return 'fog'; // inside the cloud deck = fog on the hill
   if (c.cloudPct <= 25) return day ? 'clear' : null;
   if (c.cloudPct <= 60) return day ? 'partly' : 'cloudy';
@@ -1283,7 +1325,7 @@ function renderResort(r) {
       </div>
     </div>
     <div class="dtitle">
-      ${(() => { const lv = d[getLevel()], w = weatherNow(lv); return w ? precipFx(w) : skyFx(skyNow(lv)); })()}
+      ${(() => { const lv = d[getLevel()], w = (ensureSky([r]), weatherNow(lv, r)); return w ? precipFx(w) : skyFx(skyNow(lv, r)); })()}
       <div class="dtitle-row">${badge(r, 'sm')}<h1>${esc(r.name)}</h1></div>
       <div class="mstatus big" id="status-d">${statusLine(r)}</div>
       <div class="fp">Forecast Point <b>${r.summitFt.toLocaleString()} ft</b> <span class="muted">· base ${r.baseFt.toLocaleString()} ft · ${esc(r.region)}</span></div>

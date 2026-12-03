@@ -1410,3 +1410,6 @@ html[data-theme="light"] .wxmini.bluebird { color: #1d6fb8; }
 html[data-theme="light"] .crowd.c-quiet { color: #15803d; } html[data-theme="light"] .crowd.c-moderate { color: #1d6fb8; } html[data-theme="light"] .crowd.c-busy { color: #b45309; } html[data-theme="light"] .crowd.c-chaos { color: #b91c1c; }
 .ps-c { background: none; padding: 2px 0; }
 .ps-c .crowd i { width: 10px; height: 13px; }
+.pswx { font-size: 13px; margin-right: 4px; display: inline-block; }
+.ps-q .pswx { display: block; font-size: 17px; margin: 0 0 1px; }
+.ps-c.c-chaos { color: #f87171; }

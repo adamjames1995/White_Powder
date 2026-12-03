@@ -390,7 +390,7 @@ function dayInsight(r, i) {
   const waits = i === 0 && st?.hasWaits ? (st.lifts || []).map((l) => l.wait).filter(Number.isFinite) : [];
   const crowd = crowdLevel(day.date, { recentSnowIn: (all[j - 1]?.snow || 0) + (all[j - 2]?.snow || 0), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
   const ps = powderScore({ days: all, i: j, history: [], summitDay, baseDay, resortId: r.id, driveMin: driveOf(r), crowd });
-  return ps && { ...ps, crowd, date: day.date, past: i < 0 };
+  return ps && { ...ps, crowd, date: day.date, past: i < 0, wx: dayWx(day, summitDay) };
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
 function bestDay(r) {
@@ -409,6 +409,17 @@ function bluebirdChip(s) {
   return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG} Bluebird</span>`;
 }
 const SHORT_Q = { 'packed-powder': 'Packed', wet: 'Wet', corn: 'Corn' };
+/** One weather icon for a ski day (9a–3p): precip first, then wind, then sky. */
+function dayWx(day, summitDay) {
+  if (!day) return null;
+  const c = day.dayCloud, snowing = (day.daySnowIn ?? 0) >= 0.5 || (!Number.isFinite(c) && (day.snow || 0) >= 2);
+  if (day.mixed && (day.liquidIn || 0) > 0.1) return ['🌧️', 'Rain / mix'];
+  if (snowing) return (day.daySnowIn || 0) >= 3 ? ['❄️', 'Heavy snow'] : ['🌨️', 'Snow'];
+  if ((summitDay?.dayGustMph || 0) >= 50) return ['💨', 'Very windy'];
+  if (!Number.isFinite(c)) return null;
+  return c <= 25 ? ['☀️', 'Sunny'] : c <= 55 ? ['🌤️', 'Partly sunny'] : c <= 85 ? ['🌥️', 'Mostly cloudy'] : ['☁️', 'Overcast'];
+}
+const wxIcon = (x) => (x?.wx ? `<span class="pswx" title="${x.wx[1]}" aria-label="${x.wx[1]}">${x.wx[0]}</span>` : '');
 /** Crowds as little people: 1 quiet · 2 moderate · 3 busy · 4 chaos. */
 const crowdIcons = (c) => { const n = { Quiet: 1, Moderate: 2, Busy: 3, Chaos: 4 }[c.label] || 1;
   return `<span class="crowd c-${c.label.toLowerCase()}" title="${c.label} crowds" aria-label="${c.label} crowds">${'<i></i>'.repeat(n)}</span>`; };
@@ -416,7 +427,7 @@ function scoreChip(r) {
   const b = bestDay(r); if (!b) return '';
   return `<span class="psrow" role="button" tabindex="0" data-pscore="${r.id}" aria-label="Powder Score ${b.score}, ${b.label}, ${dayName(b.date)}. Tap for details">
     <span class="pscore ${scoreCls(b.score)}"><b>${b.score}</b></span>
-    <span class="psr-t"><span class="psr-g"><b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, { html: crowdIcons(b.crowd) }].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${x.html || esc(x)}</span>`).join('')}</span>
+    <span class="psr-t"><span class="psr-g">${wxIcon(b)}<b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, { html: crowdIcons(b.crowd) }].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${x.html || esc(x)}</span>`).join('')}</span>
     <span class="psr-i" aria-hidden="true">ⓘ</span></span>`;
 }
 /** Tap a card's score: what the score means for that day, plus conditions on the mountain right now. */
@@ -461,7 +472,7 @@ function plannerSection(r) {
     <div class="card pad">
       <div class="ps-row" id="ps-row">${ins.map(([k, x]) => `${k === 0 ? '<span class="ps-sep" aria-hidden="true"></span>' : ''}<button class="ps-day ${x === best ? 'best' : ''}${x.past ? ' past' : ''}" data-psi="${k}">
         <span class="ps-dn">${dayName(x.date)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
-        <span class="ps-q">${esc(x.quality?.label || '')}</span><span class="ps-c">${crowdIcons(x.crowd)}</span></button>`).join('')}</div>
+        <span class="ps-q">${wxIcon(x)}${esc(x.quality?.label || '')}</span><span class="ps-c">${crowdIcons(x.crowd)}</span></button>`).join('')}</div>
       <div class="ps-why" id="ps-why"></div>
       <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days (scored from what the models had). Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
     </div>

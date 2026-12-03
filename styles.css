@@ -1298,5 +1298,3 @@ body:has(#homedock) main { padding-top: 6px; }
 .rc-head .powstack { margin-top: 1px; }
 .rc-head .ttrio { line-height: 1; }
 .rc-head .rc-side .star { line-height: 18px; height: 18px; }
-/* home tab (Forecast, center) gets a slightly larger icon — scaled upward so the panel height doesn't change */
-.tabbar [data-tab=fc] .tab-ico { transform: scale(1.28); transform-origin: 50% 88%; stroke-width: 1.6; }

@@ -101,7 +101,9 @@ export function fromVailHtml(html) {
     // Page no longer embeds the per-lift feed: fall back to the "6 / 13 Lifts Open" summary the page still shows.
     const c = pageLiftCount(html);
     if (c) { const lifts = Array.from({ length: c.total }, (_, k) => ({ name: `Lift ${k + 1}`, raw: k < c.open ? 'open' : 'closed', status: k < c.open ? 'open' : 'closed', wait: null, type: '' })); lifts.countOnly = true; return lifts; }
-    const e = new Error('lift feed not found on page'); e.snippet = html.replace(/\s+/g, ' ').slice(0, 600) + ` …[${html.length} chars]`; throw e;
+    const e = new Error('lift feed not found on page');
+    e.snippet = { len: html.length, title: (html.match(/<title>([^<]*)/i) || [])[1] || '', waitingroom: /waitingroom/i.test(html), locHref: (html.match(/location\.href\s*=\s*'([^']{0,120})/) || [])[1] || '', queueit: /queue-it/i.test(html), scripts: (html.match(/<script/gi) || []).length };
+    throw e;
   }
   const start = html.lastIndexOf('<script', i);
   const end = html.indexOf('</script>', i);

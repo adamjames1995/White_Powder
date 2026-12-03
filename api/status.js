@@ -102,7 +102,7 @@ export function fromVailHtml(html) {
     const c = pageLiftCount(html);
     if (c) { const lifts = Array.from({ length: c.total }, (_, k) => ({ name: `Lift ${k + 1}`, raw: k < c.open ? 'open' : 'closed', status: k < c.open ? 'open' : 'closed', wait: null, type: '' })); lifts.countOnly = true; return lifts; }
     const e = new Error('lift feed not found on page');
-    e.snippet = { len: html.length, title: (html.match(/<title>([^<]*)/i) || [])[1] || '', waitingroom: /waitingroom/i.test(html), locHref: (html.match(/location\.href\s*=\s*'([^']{0,120})/) || [])[1] || '', queueit: /queue-it/i.test(html), scripts: (html.match(/<script/gi) || []).length };
+    e.snippet = { len: html.length, title: (html.match(/<title>([^<]*)/i) || [])[1] || '', waitingroom: /waitingroom/i.test(html), locHref: (html.match(/location\.href\s*=\s*'([^']{0,120})/) || [])[1] || '', queueit: /queue-it/i.test(html), scripts: (html.match(/<script/gi) || []).length, text: html.replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400) };
     throw e;
   }
   const start = html.lastIndexOf('<script', i);

@@ -136,6 +136,9 @@ function hapticize(root = document) {
 // A tap on the switch inside a link doesn't follow the link by itself, so do it here.
 document.addEventListener('click', (e) => {
   if (!e.target.classList?.contains('hap')) return;
+  // Flip it straight back off: a switch left "on" keeps its glass thumb layer alive, and iOS can leave that
+  // layer stuck on screen while the page scrolls under the floating tab bar.
+  const sw = e.target; setTimeout(() => { sw.checked = false; }, 0);
   const a = e.target.parentElement?.matches('a[href]') ? e.target.parentElement : null;
   if (a) { a.target === '_blank' ? window.open(a.href, '_blank', 'noopener') : (location.href = a.href); }
 }, true);

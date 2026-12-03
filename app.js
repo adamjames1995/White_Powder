@@ -379,16 +379,18 @@ function recentOf(r) {
 const driveOf = (r) => driveCache.get(r.id)?.min ?? null;
 
 // ---------- Powder Score, crowds, snow quality, wind holds, storm timeline (lib/insights.js) ----------
+/** Score for day i (0 = today, negative = past days from history, which are scored the same way). */
 function dayInsight(r, i) {
-  const d = state.data?.[r.id], lv = d?.[getLevel()]; if (!lv?.days?.[i]) return null;
-  const days = lv.days, hist = lv.history || [];
-  const before = (k) => (k >= 0 ? days[k]?.snow || 0 : hist[hist.length + k]?.snow || 0);
-  const day = days[i], summitDay = d.summit?.days?.[i];
+  const d = state.data?.[r.id], lv = d?.[getLevel()]; if (!lv?.days) return null;
+  const all = (lv.history || []).concat(lv.days), j = (lv.history || []).length + i, day = all[j];
+  if (!day || j < 0) return null;
+  const at = (lvl) => { const x = d[lvl]; return x ? (x.history || []).concat(x.days || []).find((y) => y.date === day.date) : null; };
+  const summitDay = at('summit'), baseDay = at('base');
   const st = statusCache.get(r.id)?.data;
   const waits = i === 0 && st?.hasWaits ? (st.lifts || []).map((l) => l.wait).filter(Number.isFinite) : [];
-  const crowd = crowdLevel(day.date, { recentSnowIn: before(i - 1) + before(i - 2), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
-  const ps = powderScore({ days, i, history: hist, summitDay, baseDay: d.base?.days?.[i], resortId: r.id, driveMin: driveOf(r), crowd });
-  return ps && { ...ps, crowd, date: day.date };
+  const crowd = crowdLevel(day.date, { recentSnowIn: (all[j - 1]?.snow || 0) + (all[j - 2]?.snow || 0), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
+  const ps = powderScore({ days: all, i: j, history: [], summitDay, baseDay, resortId: r.id, driveMin: driveOf(r), crowd });
+  return ps && { ...ps, crowd, date: day.date, past: i < 0 };
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
 function bestDay(r) {
@@ -398,7 +400,8 @@ function bestDay(r) {
   return best;
 }
 const scoreCls = (s) => (s >= 80 ? 'epic' : s >= 65 ? 'great' : s >= 50 ? 'good' : s >= 35 ? 'fair' : 'meh');
-const dayName = (date) => { const t = todayIso(); if (date === t) return 'Today'; const d = new Date(`${date}T12:00`); const tm = new Date(); tm.setDate(tm.getDate() + 1); return date === tm.toISOString().slice(0, 10) ? 'Tmrw' : d.toLocaleDateString('en-US', { weekday: 'short' }); };
+const localIso = (off) => { const x = new Date(); x.setDate(x.getDate() + off); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+const dayName = (date) => (date === localIso(0) ? 'Today' : date === localIso(1) ? 'Tmrw' : date === localIso(-1) ? 'Yday' : new Date(`${date}T12:00`).toLocaleDateString('en-US', { weekday: 'short' }));
 // Original little bluebird mark, shown when today's ski hours look clear (≤25 % cloud, no snow falling).
 const BLUEBIRD_SVG = `<svg class="bbird" viewBox="0 0 32 24" aria-hidden="true"><circle cx="25" cy="6" r="5" fill="#ffd34d"/><path d="M3 15c3-6 9-9 15-8 3-4 8-4 10-1l-3 2c1 4-2 9-8 10-4 1-9 0-14-3z" fill="#3b9bff"/><path d="M9 12c3 0 6 1 8 4-4 1-8 0-11-2z" fill="#1f6fd1"/><path d="M27 9l4 1-4 1z" fill="#f59e0b"/><circle cx="23.5" cy="9" r="1.1" fill="#0b1b33"/><path d="M5 19c4 2 9 2 13 1" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".7"/></svg>`;
 function bluebirdChip(s) {
@@ -448,16 +451,16 @@ function openScoreSheet(r) {
 }
 function plannerSection(r) {
   const d = state.data?.[r.id]; if (!d?.[getLevel()]?.days?.length) return '';
-  const n = Math.min(5, d[getLevel()].days.length), ins = Array.from({ length: n }, (_, i) => dayInsight(r, i)).filter(Boolean);
+  const n = Math.min(5, d[getLevel()].days.length), ins = Array.from({ length: n + 3 }, (_, k) => [k - 3, dayInsight(r, k - 3)]).filter(([, x]) => x);
   if (!ins.length) return '';
-  const best = ins.reduce((a, b) => (b.score > a.score ? b : a));
+  const best = ins.filter(([, x]) => !x.past).reduce((a, b) => (b[1].score > a.score ? b[1] : a), { score: -1 });
   return `<section class="dsec" id="sec-plan"><h2>When to go</h2>
     <div class="card pad">
-      <div class="ps-row">${ins.map((x, k) => `<button class="ps-day ${x === best ? 'best' : ''}" data-psi="${k}">
+      <div class="ps-row" id="ps-row">${ins.map(([k, x]) => `${k === 0 ? '<span class="ps-sep" aria-hidden="true"></span>' : ''}<button class="ps-day ${x === best ? 'best' : ''}${x.past ? ' past' : ''}" data-psi="${k}">
         <span class="ps-dn">${dayName(x.date)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
         <span class="ps-q">${esc(x.quality?.label || '')}</span><span class="ps-c c-${x.crowd.label.toLowerCase()}">${x.crowd.label}</span></button>`).join('')}</div>
       <div class="ps-why" id="ps-why"></div>
-      <p class="small muted" style="margin:8px 0 0">Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
+      <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days (scored from what the models had). Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
     </div>
     <h3 class="dsub2">Storm timeline · next 72 h</h3><div class="card pad" id="storm-${r.id}">${stormHtml(r)}</div>
     <h3 class="dsub2">Wind holds</h3><div class="card pad">${windHtml(r)}</div>
@@ -1322,6 +1325,7 @@ function renderResort(r) {
   });
   loadCams(r);
   fillAccuracy(r);
+  { const row = document.getElementById('ps-row'), t = row?.querySelector('.ps-sep'); if (row && t) row.scrollLeft = Math.max(0, t.offsetLeft - row.offsetLeft - 34); }
   document.querySelectorAll('[data-psi]').forEach((b) => b.addEventListener('click', () => {
     const x = dayInsight(r, Number(b.dataset.psi)), box = document.getElementById('ps-why'); if (!x || !box) return;
     const open = b.classList.contains('on'); document.querySelectorAll('[data-psi]').forEach((y) => y.classList.remove('on'));

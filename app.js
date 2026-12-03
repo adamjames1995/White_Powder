@@ -394,7 +394,7 @@ function dayInsight(r, i) {
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
 function bestDay(r) {
-  const start = new Date().getHours() >= 14 ? 1 : 0;
+  const start = new Date().getHours() >= 14 || statusInfo(r).cls === 'closed' ? 1 : 0; // skip today if it's late or the resort is closed
   let best = null;
   for (let i = start; i < start + 3; i++) { const x = dayInsight(r, i); if (x && (!best || x.score > best.score)) best = x; }
   return best;
@@ -1062,15 +1062,21 @@ function statusInfo(r) {
     }
     if (st.hold > 0) return { cls: 'hold', text: `On hold · ${st.hold} lift${st.hold > 1 ? 's' : ''} paused`, note: `${why || 'Usually wind or weather'} · Today ${fmtHM(h.open)}–${fmtHM(h.close)}` };
     if (future) return { cls: 'closed', text: `Closed · Opens ${when}`, note: opensNote };
-    // Season's open but lifts aren't spinning right now (night, before opening bell): show the latest count.
-    const next = nowMin < h.open ? `Today ${fmtHM(h.open)}–${fmtHM(h.close)}` : nowMin < h.close ? `Today ${fmtHM(h.open)}–${fmtHM(h.close)}` : `Tomorrow ${fmtHM(h.open)}–${fmtHM(h.close)}`;
-    if (last) return { cls: 'open', text: `${last.open}/${last.total} lifts`, note: `${next} · as of ${whenShort(last.at)}`, pctOf: [last.open, last.total], idle: true };
-    if (st.scheduled > 0) return { cls: 'sched', text: `${next} · ${st.scheduled} lifts scheduled`, note: hrs };
-    return { cls: 'closed', text: nowMin >= h.open && nowMin < h.close ? 'Lifts closed now' : next, note: why || `season opened ${fmtDate(opening)} · ${hrs}` };
+    // The resort's own feed says nothing is running. Only carry over the last count overnight, right after
+    // a day the lifts actually ran — never during ski hours, and never across a closed day (midweek closures,
+    // storm closures, early/late season), so a resort that's shut shows as shut.
+    const during = nowMin >= h.open && nowMin < h.close;
+    const next = nowMin < h.close ? `Today ${fmtHM(h.open)}–${fmtHM(h.close)}` : `Tomorrow ${fmtHM(h.open)}–${fmtHM(h.close)}`;
+    const ranRecently = last && Date.now() - Date.parse(last.at) < (nowMin < h.open ? 20 : 8) * 3600e3; // last evening, or today's session
+    if (!during && ranRecently) return { cls: 'open', text: `${last.open}/${last.total} lifts`, note: `${next} · as of ${whenShort(last.at)}`, pctOf: [last.open, last.total], idle: true };
+    if (st.scheduled > 0 && !during) return { cls: 'sched', text: `${st.scheduled} lifts scheduled`, note: next };
+    const lastNote = last ? `last open ${whenShort(last.at)}` : '';
+    return { cls: 'closed', text: during ? 'Closed today' : 'Lifts closed', note: [why, lastNote, 'check resort for reopening'].filter(Boolean).join(' · ') };
   }
   if (future) return { cls: 'closed', text: `Closed · Opens ${when}`, note: opensNote };
   if (!st) return { cls: 'muted', text: 'Checking status…' };
-  if (last) return { cls: 'open', text: `${last.open}/${last.total} lifts open`, note: `last report ${whenShort(last.at)} · ${hrs}`, pctOf: [last.open, last.total], idle: true };
+  // Live feed unavailable: only show a count if it's from the last ~day, and label it as old.
+  if (last && Date.now() - Date.parse(last.at) < 24 * 3600e3) return { cls: 'open', text: `${last.open}/${last.total} lifts`, note: `last report ${whenShort(last.at)} · live status unavailable`, pctOf: [last.open, last.total], idle: true };
   return { cls: 'muted', text: `${op.est ? 'Season usually opens' : 'Season opened'} ${fmtDate(opening)}`, note: `${hrs} · live lift status unavailable` };
 }
 

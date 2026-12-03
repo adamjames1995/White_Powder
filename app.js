@@ -387,7 +387,7 @@ function dayInsight(r, i) {
   const st = statusCache.get(r.id)?.data;
   const waits = i === 0 && st?.hasWaits ? (st.lifts || []).map((l) => l.wait).filter(Number.isFinite) : [];
   const crowd = crowdLevel(day.date, { recentSnowIn: before(i - 1) + before(i - 2), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
-  const ps = powderScore({ days, i, history: hist, summitDay, resortId: r.id, driveMin: driveOf(r), crowd });
+  const ps = powderScore({ days, i, history: hist, summitDay, baseDay: d.base?.days?.[i], resortId: r.id, driveMin: driveOf(r), crowd });
   return ps && { ...ps, crowd, date: day.date };
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
@@ -420,7 +420,7 @@ function openScoreSheet(r) {
   const m = modal(`<button class="ss-x" aria-label="Close">✕</button>
     <div class="ss-top"><span class="pscore xl ${scoreCls(b.score)}"><b>${b.score}</b></span>
       <div><div class="small muted">${esc(r.name)} · Powder Score</div><h2>${b.label} · ${dayName(b.date) === 'Tmrw' ? 'Tomorrow' : dayName(b.date)}</h2></div></div>
-    <p class="ss-mean">${meaning} It's the best of the next 3 days, scored 0–100 from fresh snow, snow quality, wind holds, temperature, crowds${driveOf(r) != null ? ' and your drive' : ''}.</p>
+    <p class="ss-mean">${meaning} It's the best of the next 3 days, scored 0–100 from fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}.</p>
     ${whyHtml(b)}
     <h3 class="dsub2" style="text-align:left">On the mountain now</h3>
     <div class="ss-grid">
@@ -430,6 +430,7 @@ function openScoreSheet(r) {
       ${row('Temps', LEVEL_ORDER.map((lv) => { const t = d?.[lv]?.current?.tempF; return Number.isFinite(t) ? `${lv[0].toUpperCase()} ${Math.round(t)}°` : ''; }).filter(Boolean).join(' · '))}
       ${row('Wind up top', Number.isFinite(sumCur.windMph) ? `${Math.round(sumCur.windMph)} mph${Number.isFinite(sumCur.gustMph) ? `, gusts ${Math.round(sumCur.gustMph)}` : ''}` : '')}
       ${row('Snow level', Number.isFinite(cur.snowLevelFt) ? `${(Math.round(cur.snowLevelFt / 100) * 100).toLocaleString()}′` : '')}
+      ${row('Sky today', Number.isFinite(d?.[getLevel()]?.days?.[0]?.dayCloud) ? (() => { const c = d[getLevel()].days[0].dayCloud; return `${c <= 25 ? '☀️ Bluebird' : c <= 55 ? '🌤️ Partly sunny' : c <= 85 ? '🌥️ Mostly cloudy' : '☁️ Overcast'} (${c}%)`; })() : '')}
       ${row('Surface today', now?.quality ? esc(now.quality.label) : '')}
       ${row('Crowds today', now ? esc(now.crowd.label) : '')}
       ${row('Wind holds today', now ? (now.holds.lifts.length ? esc(now.holds.lifts.map((l) => l.name).join(', ')) : 'None expected') : '')}
@@ -450,7 +451,7 @@ function plannerSection(r) {
         <span class="ps-dn">${dayName(x.date)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
         <span class="ps-q">${esc(x.quality?.label || '')}</span><span class="ps-c c-${x.crowd.label.toLowerCase()}">${x.crowd.label}</span></button>`).join('')}</div>
       <div class="ps-why" id="ps-why"></div>
-      <p class="small muted" style="margin:8px 0 0">Powder Score blends fresh snow, snow quality, wind holds, temperature, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
+      <p class="small muted" style="margin:8px 0 0">Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
     </div>
     <h3 class="dsub2">Storm timeline · next 72 h</h3><div class="card pad" id="storm-${r.id}">${stormHtml(r)}</div>
     <h3 class="dsub2">Wind holds</h3><div class="card pad">${windHtml(r)}</div>

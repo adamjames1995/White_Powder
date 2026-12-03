@@ -28,3 +28,15 @@ test('storm timeline finds start, peak and chain risk', () => {
   const s = stormTimeline(hours, 'palisades');
   assert.equal(s.start, hours[10][0]); assert.ok(s.total > 7); assert.ok(s.chains);
 });
+test('bluebird day after a storm, cold to the base, beats the same snow under overcast', () => {
+  const mk = (cloud) => [{ snow: 10, liquidIn: .7, hiF: 24, loF: 14 }, { snow: 0, liquidIn: 0, hiF: 26, loF: 12, dayCloud: cloud, daySnowIn: 0 }];
+  const sun = powderScore({ days: mk(10), i: 1, summitDay: { dayGustMph: 12 }, baseDay: { hiF: 30 }, resortId: 'palisades' });
+  const grey = powderScore({ days: mk(95), i: 1, summitDay: { dayGustMph: 12 }, baseDay: { hiF: 30 }, resortId: 'palisades' });
+  assert.ok(sun.parts.some((p) => p[0] === 'Bluebird powder day'));
+  assert.ok(sun.score - grey.score >= 15, `${sun.score} vs ${grey.score}`);
+});
+test('base above freezing costs a little; freezing to the base helps', () => {
+  const days = [{ snow: 0 }, { snow: 0, liquidIn: 0, hiF: 28, loF: 15 }];
+  const t = (baseHi) => powderScore({ days, i: 1, summitDay: { dayGustMph: 25 }, baseDay: { hiF: baseHi }, resortId: 'kirkwood' }).parts.find((p) => p[0] === 'Temperature')[1];
+  assert.equal(t(30), 5); assert.equal(t(34), 2); assert.ok(t(42) < 0);
+});

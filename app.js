@@ -464,7 +464,9 @@ function askHome() {
 // Home controls live in a dock pinned above the tabs (outside #app, which slides during pull-to-refresh).
 function syncDock(html) {
   let d = document.getElementById('homedock');
-  if (!d) { d = document.createElement('div'); d.id = 'homedock'; d.className = 'homedock'; d.setAttribute('role', 'toolbar'); d.setAttribute('aria-label', 'Forecast controls'); document.body.appendChild(d); }
+  if (!d) { d = document.createElement('div'); d.id = 'homedock'; d.className = 'homedock'; d.setAttribute('role', 'toolbar'); d.setAttribute('aria-label', 'Forecast filters'); }
+  const nav = document.querySelector('.tabbar'); // the filters sit in the same bottom panel as the tabs
+  if (d.parentElement !== (nav || document.body)) nav ? nav.prepend(d) : document.body.appendChild(d);
   if (d.dataset.sig !== html) { d.innerHTML = html; d.dataset.sig = html; }
   return d;
 }
@@ -583,20 +585,23 @@ function renderHome() {
     ${list.length ? legendKey() : ''}
     <p class="support"><a href="#" id="replay-tut">How White Powder works</a> · <a href="${VENMO_URL}" target="_blank" rel="noopener">♥ Support White Powder</a></p>`;
   const dockHtml = `
-    <div class="seg-ctl views" role="tablist" aria-label="Which mountains">
-      <button data-view="fav" class="${view === 'fav' ? 'on' : ''}">★ Favs</button>
-      <button data-view="epic" class="pass-epic ${view === 'epic' ? 'on' : ''}" aria-label="Epic">${view === 'epic' ? EPIC_WORD : 'Epic'}</button>
-      <button data-view="ikon" class="pass-ikon ${view === 'ikon' ? 'on' : ''}" aria-label="Ikon">${view === 'ikon' ? IKON_WORD : 'Ikon'}</button>
+    <div class="hd-head"><span>Forecast filters</span>
+      <label class="sortpill" aria-label="Sort mountains: ${esc(SORTS[sortKey])}" title="Sort: ${esc(SORTS[sortKey])}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15M4.5 15.5 8 19l3.5-3.5M16 20V5M12.5 8.5 16 5l3.5 3.5"/></svg>
+        <select id="sortby">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      </label></div>
+    <div class="hd-row">
+      <div class="seg-ctl views" role="tablist" aria-label="Which mountains">
+        <button data-view="fav" class="${view === 'fav' ? 'on' : ''}">★ Favs</button>
+        <button data-view="epic" class="pass-epic ${view === 'epic' ? 'on' : ''}" aria-label="Epic">${view === 'epic' ? EPIC_WORD : 'Epic'}</button>
+        <button data-view="ikon" class="pass-ikon ${view === 'ikon' ? 'on' : ''}" aria-label="Ikon">${view === 'ikon' ? IKON_WORD : 'Ikon'}</button>
+      </div>
+      <div class="levelbar mini" role="radiogroup" aria-label="Forecast elevation">
+        <button data-level="base" class="${lvl === 'base' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'base'}">Base</button>
+        <button data-level="mid" class="${lvl === 'mid' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'mid'}">Mid</button>
+        <button data-level="summit" class="${lvl === 'summit' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'summit'}">Summit</button>
+      </div>
+      <a class="addbtn" href="#/manage" aria-label="Add or remove mountains" title="Add or remove mountains">+</a>
     </div>
-    <div class="levelbar mini" role="radiogroup" aria-label="Forecast elevation">
-      <button data-level="base" class="${lvl === 'base' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'base'}">Base</button>
-      <button data-level="mid" class="${lvl === 'mid' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'mid'}">Mid</button>
-      <button data-level="summit" class="${lvl === 'summit' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'summit'}">Summit</button>
-    </div>
-    <label class="sortpill" aria-label="Sort mountains: ${esc(SORTS[sortKey])}" title="Sort: ${esc(SORTS[sortKey])}">⇅
-      <select id="sortby">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v}</option>`).join('')}</select>
-    </label>
-    <a class="addbtn" href="#/manage" aria-label="Add or remove mountains" title="Add or remove mountains">+</a>
 `;
   const dock = syncDock(dockHtml);
   const homeKey = `${view}|${lvl}|${sortKey}`;
@@ -3797,8 +3802,13 @@ function miniToast(text) {
 (() => {
   const nav = document.createElement('nav');
   nav.className = 'tabbar';
-  nav.innerHTML = `<a href="#/" data-tab="fc">Forecast</a><a href="#/drive" data-tab="drive">First Tracks</a><a href="#/ai" data-tab="ai">Powder AI</a>`;
+  const ico = (d) => `<svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  nav.innerHTML = `<div class="tabs-row">
+    <a href="#/" data-tab="fc">${ico('<path d="M7 15.5a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.2 8.1a3.7 3.7 0 0 1 .3 7.4"/><g class="dots"><circle cx="8" cy="18.6" r="1"/><circle cx="12" cy="18.6" r="1"/><circle cx="16" cy="18.6" r="1"/><circle cx="10" cy="21.6" r="1"/><circle cx="14" cy="21.6" r="1"/></g>')}<b>Forecast</b></a>
+    <a href="#/drive" data-tab="drive">${ico('<path d="M2.5 20 9 8l3.6 5.6L15.4 10 21.5 20Z"/><path d="M6.4 16.2c2.2-1.6 4-1.6 5.8 0s4 1.6 5.6 0"/>')}<b>First Tracks</b></a>
+    <a href="#/ai" data-tab="ai">${ico('<path d="M11 4.5c.6 4.4 2.5 6.3 7 7-4.5.7-6.4 2.6-7 7-.6-4.4-2.5-6.3-7-7 4.5-.7 6.4-2.6 7-7Z"/><circle cx="18.6" cy="5.4" r="1.7"/>')}<b>Powder AI</b></a></div>`;
   document.body.appendChild(nav);
+  const hd = document.getElementById('homedock'); if (hd) nav.prepend(hd);
   document.body.classList.add('has-tabs');
   const sync = () => {
     const ai = location.hash.startsWith('#/ai'), dr = location.hash.startsWith('#/drive');

@@ -2337,7 +2337,7 @@ async function waitFor(sel, ms = 12000) {
 const tourResort = () => (shownList().list[0] || RESORTS[0])?.id;
 const TOUR = [
   // Forecast tab
-  { route: () => '#/', sel: '.tabbar', title: 'Three tabs', text: 'Forecast for snow at your mountains, First Tracks to plan the drive, and Powder AI for your day on the hill. This tour walks through all three.' },
+  { route: () => '#/', sel: '.tabbar', title: 'Three tabs', text: 'Forecast (the middle tab, and home) for snow at your mountains, First Tracks to plan the drive, and Powder AI for your day on the hill. This tour walks through all three.' },
   { route: () => '#/', sel: '.levelbar', title: 'Summit, Mid or Base', text: 'Switch every forecast to that elevation. Warm storms can be rain at the base and powder up top.', tryit: 'Pick one — tap Summit, Mid or Base.' },
   { route: () => '#/', sel: '.homedock .seg-ctl', title: 'Favorites, Epic or Ikon', text: 'Your favorite mountains, or every mountain on the Epic or Ikon Pass. ☆ on a pass mountain adds it to your favorites.', tryit: 'Tap Epic or Ikon, then back to Favs.' },
   { route: () => '#/', sel: '.addbtn', title: 'Add or remove mountains', text: 'Search any resort in the world, add the ones near a ZIP code, or reorder your list.' },
@@ -3911,8 +3911,8 @@ function miniToast(text) {
   nav.className = 'tabbar';
   const ico = (d) => `<svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   nav.innerHTML = `<div class="tabs-row">
-    <a href="#/" data-tab="fc">${ico('<path d="M7 15.5a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.2 8.1a3.7 3.7 0 0 1 .3 7.4"/><g class="dots"><circle cx="8" cy="18.6" r="1"/><circle cx="12" cy="18.6" r="1"/><circle cx="16" cy="18.6" r="1"/><circle cx="10" cy="21.6" r="1"/><circle cx="14" cy="21.6" r="1"/></g>')}<b>Forecast</b></a>
     <a href="#/drive" data-tab="drive">${ico('<path d="M2.5 20 9 8l3.6 5.6L15.4 10 21.5 20Z"/><path d="M6.4 16.2c2.2-1.6 4-1.6 5.8 0s4 1.6 5.6 0"/>')}<b>First Tracks</b></a>
+    <a href="#/" data-tab="fc">${ico('<path d="M7 15.5a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 17.2 8.1a3.7 3.7 0 0 1 .3 7.4"/><g class="dots"><circle cx="8" cy="18.6" r="1"/><circle cx="12" cy="18.6" r="1"/><circle cx="16" cy="18.6" r="1"/><circle cx="10" cy="21.6" r="1"/><circle cx="14" cy="21.6" r="1"/></g>')}<b>Forecast</b></a>
     <a href="#/ai" data-tab="ai">${ico('<path d="M11 4.5c.6 4.4 2.5 6.3 7 7-4.5.7-6.4 2.6-7 7-.6-4.4-2.5-6.3-7-7 4.5-.7 6.4-2.6 7-7Z"/><circle cx="18.6" cy="5.4" r="1.7"/>')}<b>Powder AI</b></a></div>`;
   document.body.appendChild(nav);
   const hd = document.getElementById('homedock'); if (hd) nav.prepend(hd);

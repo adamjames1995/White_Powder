@@ -409,8 +409,8 @@ function bluebirdChip(s) {
   return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG} Bluebird</span>`;
 }
 const SHORT_Q = { 'packed-powder': 'Packed', wet: 'Wet', corn: 'Corn' };
-/** Crowds as little people: 1 quiet · 2 moderate · 3 busy · 4 packed. */
-const crowdIcons = (c) => { const n = { Quiet: 1, Moderate: 2, Busy: 3, Packed: 4 }[c.label] || 1;
+/** Crowds as little people: 1 quiet · 2 moderate · 3 busy · 4 chaos. */
+const crowdIcons = (c) => { const n = { Quiet: 1, Moderate: 2, Busy: 3, Chaos: 4 }[c.label] || 1;
   return `<span class="crowd c-${c.label.toLowerCase()}" title="${c.label} crowds" aria-label="${c.label} crowds">${'<i></i>'.repeat(n)}</span>`; };
 function scoreChip(r) {
   const b = bestDay(r); if (!b) return '';

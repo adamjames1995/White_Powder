@@ -14,7 +14,7 @@ test('wind holds flag exposed lifts', () => {
   assert.equal(windHolds('palisades', { dayGustMph: 20 }).lifts.length, 0);
 });
 test('crowds: Saturday powder day in Christmas week is packed; Tuesday is quiet', () => {
-  assert.equal(crowdLevel('2026-12-26', { recentSnowIn: 10 }).label, 'Packed');
+  assert.equal(crowdLevel('2026-12-26', { recentSnowIn: 10 }).label, 'Chaos');
   assert.equal(crowdLevel('2027-01-12').label, 'Quiet');
 });
 test('powder score rewards fresh light snow, penalizes wind and long drives', () => {

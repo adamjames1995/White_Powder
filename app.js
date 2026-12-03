@@ -471,9 +471,88 @@ function syncDock(html) {
   if (!d) { d = document.createElement('div'); d.id = 'homedock'; d.className = 'homedock'; d.setAttribute('role', 'toolbar'); d.setAttribute('aria-label', 'Forecast filters'); }
   const nav = document.querySelector('.tabbar'); // the filters sit in the same bottom panel as the tabs
   if (d.parentElement !== (nav || document.body)) nav ? nav.prepend(d) : document.body.appendChild(d);
-  if (d.dataset.sig !== html) { d.innerHTML = html; d.dataset.sig = html; }
+  if (d.dataset.sig !== html) {
+    // Patch in place when only the selection changed, so the slider thumbs can glide instead of jumping.
+    const t = document.createElement('template'); t.innerHTML = html;
+    const seg = '[data-view], [data-level]';
+    const keys = (root) => [...root.querySelectorAll(seg)].map((b) => b.dataset.view || b.dataset.level).join();
+    const same = !!d.firstElementChild && keys(d) === keys(t.content);
+    if (same) {
+      const nb = [...t.content.querySelectorAll(seg)], ob = [...d.querySelectorAll(seg)];
+      ob.forEach((b, i) => {
+        const n = nb[i]; b.className = n.className; if (n.hasAttribute('aria-checked')) b.setAttribute('aria-checked', n.getAttribute('aria-checked'));
+        if (b.dataset.lbl !== n.innerHTML) { b.dataset.lbl = n.innerHTML; b.querySelectorAll(':scope > :not(input.hap)').forEach((c) => c.remove()); [...b.childNodes].filter((c) => c.nodeType === 3).forEach((c) => c.remove()); b.insertAdjacentHTML('afterbegin', n.innerHTML); }
+      });
+      const os = d.querySelector('.sortpill'), ns = t.content.querySelector('.sortpill');
+      if (os && ns) { os.title = ns.title; os.setAttribute('aria-label', ns.getAttribute('aria-label')); const sel = os.querySelector('select'), v = ns.querySelector('option[selected]')?.value; if (sel && v && sel.value !== v) sel.value = v; }
+    } else d.innerHTML = html;
+    d.dataset.sig = html;
+  }
+  requestAnimationFrame(() => placeThumbs(d));
   return d;
 }
+// The sliding highlight in each segmented control sits under the selected button.
+function placeThumbs(root, instant) {
+  root.querySelectorAll('.seg-ctl.views, .levelbar.mini').forEach((seg) => {
+    const th = seg.querySelector(':scope > .seg-thumb'), on = seg.querySelector('button.on');
+    if (th && on) moveThumb(th, on, instant || !th.dataset.placed);
+  });
+}
+function moveThumb(th, b, instant) {
+  if (instant) th.style.transition = 'none';
+  th.style.setProperty('--x', `${b.offsetLeft}px`); th.style.setProperty('--w', `${b.offsetWidth}px`);
+  th.dataset.sel = b.dataset.view || b.dataset.level || '';
+  th.dataset.placed = '1';
+  if (instant) { void th.offsetWidth; th.style.transition = ''; }
+}
+addEventListener('resize', () => { const d = document.getElementById('homedock'); if (d) placeThumbs(d, true); });
+// Drag across a segmented control like iOS: the thumb follows your finger from option to option.
+// Elevation switches live (scrub and watch the bars change); Favs / Epic / Ikon switches when you let go.
+(() => {
+  let g = null;
+  const pick = (seg, x) => {
+    const bs = [...seg.querySelectorAll(':scope > button')];
+    let best = bs[0], dist = Infinity;
+    for (const b of bs) { const r = b.getBoundingClientRect(), d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0; if (d < dist) { dist = d; best = b; } }
+    return best;
+  };
+  document.addEventListener('touchstart', (e) => {
+    const seg = e.target instanceof Element && e.target.closest('#homedock .seg-ctl.views, #homedock .levelbar.mini');
+    if (!seg || e.touches.length > 1) { g = null; return; }
+    const t = e.touches[0];
+    g = { seg, x0: t.clientX, y0: t.clientY, drag: false, cur: seg.querySelector('button.on') };
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+    if (!g.drag) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx)) { g = null; return; }
+      g.drag = true; g.seg.classList.add('scrubbing');
+    }
+    e.preventDefault();
+    const b = pick(g.seg, t.clientX);
+    if (b === g.cur) return;
+    g.cur = b; haptic(5);
+    const th = g.seg.querySelector(':scope > .seg-thumb'); if (th) moveThumb(th, b);
+    g.seg.querySelectorAll(':scope > button').forEach((x) => x.classList.toggle('hover', x === b));
+    if (b.dataset.level && b.dataset.level !== getLevel()) { localStorage.setItem(LEVEL_KEY, b.dataset.level); renderHome(); }
+  }, { passive: false });
+  const end = () => {
+    if (!g) return;
+    const { seg, drag, cur } = g; g = null;
+    if (!drag) return;
+    seg.classList.remove('scrubbing'); seg.querySelectorAll(':scope > button.hover').forEach((x) => x.classList.remove('hover'));
+    const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+    document.addEventListener('click', stop, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', stop, true), 350);
+    const v = cur?.dataset.view;
+    if (v && v !== (localStorage.getItem(VIEW_KEY) || 'fav')) { localStorage.setItem(VIEW_KEY, v); renderHome(); window.scrollTo(0, 0); }
+    else { const d = document.getElementById('homedock'); if (d) placeThumbs(d); }
+  };
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', end, { passive: true });
+})();
 const dropDock = () => document.getElementById('homedock')?.remove();
 function morphHome(html) {
   const t = document.createElement('template'); t.innerHTML = html.trim();
@@ -513,7 +592,7 @@ function scheduleResort() {
   }, 700);
 }
 
-const delBtn = (r) => (r.extra || (localStorage.getItem(VIEW_KEY) || 'fav') !== 'fav' ? '' : `<button class="sw-del" data-del="${r.id}" aria-label="Remove ${esc(r.name)}">🗑<span>Remove</span></button>`);
+const delBtn = () => ''; // removing is done by holding a card and dropping it on the trash (no swipe-to-delete)
 // "Remove" only takes a mountain off your favorites. It stays in the app (Epic/Ikon views, the
 // "+" list, Settings → My mountains) so it can always be starred again.
 function removeMountain(id) {
@@ -597,12 +676,12 @@ function renderHome() {
         <select id="sortby">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v}</option>`).join('')}</select>
       </label></div>
     <div class="hd-row">
-      <div class="seg-ctl views" role="tablist" aria-label="Which mountains">
+      <div class="seg-ctl views" role="tablist" aria-label="Which mountains"><i class="seg-thumb" aria-hidden="true"></i>
         <button data-view="fav" class="${view === 'fav' ? 'on' : ''}">★ Favs</button>
         <button data-view="epic" class="pass-epic ${view === 'epic' ? 'on' : ''}" aria-label="Epic">${view === 'epic' ? EPIC_WORD : 'Epic'}</button>
         <button data-view="ikon" class="pass-ikon ${view === 'ikon' ? 'on' : ''}" aria-label="Ikon">${view === 'ikon' ? IKON_WORD : 'Ikon'}</button>
       </div>
-      <div class="levelbar mini" role="radiogroup" aria-label="Forecast elevation">
+      <div class="levelbar mini" role="radiogroup" aria-label="Forecast elevation"><i class="seg-thumb" aria-hidden="true"></i>
         <button data-level="base" class="${lvl === 'base' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'base'}">Base</button>
         <button data-level="mid" class="${lvl === 'mid' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'mid'}">Mid</button>
         <button data-level="summit" class="${lvl === 'summit' ? 'on' : ''}" role="radio" aria-checked="${lvl === 'summit'}">Summit</button>
@@ -637,6 +716,10 @@ function renderHome() {
       if (getSort() !== 'order') { localStorage.setItem(SORT_KEY, 'order'); miniToast('Sorted by My order'); }
       renderHome();
     },
+    // while a card is lifted, a "Remove from favorites" target covers the bottom panel
+    removeLabel: 'Remove from favorites',
+    canRemove: (id) => RESORTS.some((r) => r.id === id),
+    onRemove: (id) => { const r = byId(id); removeMountain(id); renderHome(); miniToast(`Removed ${r?.name || 'mountain'} from favorites`); },
   });
   bind('[data-star]', 'click', (e) => {
     const b = e.currentTarget; if (!e.target.classList.contains('hap')) e.preventDefault(); e.stopPropagation(); // let the haptic switch toggle
@@ -1621,11 +1704,20 @@ function applyOrder(ids) {
 let sortActive = false;
 // Press-and-hold (or grab a handle) to drag. The dragged item follows the finger; the others slide
 // out of the way with a transition; on release it glides into its slot and only then is the DOM reordered.
-function sortable(list, itemSel, { handle, longPress = 0, onDrop, canStart }) {
+function sortable(list, itemSel, { handle, longPress = 0, onDrop, canStart, onRemove, canRemove, removeLabel = 'Remove' }) {
   if (!list || list.dataset.sortable) return;
   list.dataset.sortable = '1';
   let item = null, timer = null, startX = 0, startY = 0, lastY = 0, raf = 0;
   let snap = null; // { els, tops, bottoms, idx0, target, startPageY, dh }
+  // Optional drop target over the bottom panel: drag a lifted card onto it to remove it.
+  let zone = null, hot = false;
+  const showZone = () => {
+    if (!onRemove || (canRemove && !canRemove(item.dataset.id))) return;
+    zone = document.createElement('div'); zone.className = 'trash-zone';
+    zone.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.8h5V7M6.5 7l1 12.2h9L17.5 7M10 10.5v5.5M14 10.5v5.5"/></svg><span>${esc(removeLabel)}</span>`;
+    document.body.appendChild(zone); requestAnimationFrame(() => zone?.classList.add('in'));
+  };
+  const hideZone = () => { const z = zone; zone = null; hot = false; if (z) { z.classList.remove('in', 'hot'); setTimeout(() => z.remove(), 250); } };
   const items = () => [...list.querySelectorAll(itemSel)];
   document.addEventListener('touchmove', (e) => { if (sortActive) e.preventDefault(); }, { passive: false });
   const EASE = 'transform .22s cubic-bezier(.2,.8,.2,1)';
@@ -1641,12 +1733,12 @@ function sortable(list, itemSel, { handle, longPress = 0, onDrop, canStart }) {
     els.forEach((el) => { if (el !== item) el.style.transition = EASE; });
     item.style.transition = 'box-shadow .15s';
     item.classList.add('dragging'); list.classList.add('sorting');
-    haptic(12);
+    haptic(12); showZone();
     const loop = () => {
       if (!sortActive) return;
-      const edge = 80;
+      const edge = 80, bottom = zone ? zone.getBoundingClientRect().top : innerHeight; // no auto-scroll while over the trash
       if (lastY < edge) window.scrollBy(0, -Math.ceil((edge - lastY) / 8));
-      else if (lastY > innerHeight - edge) window.scrollBy(0, Math.ceil((lastY - innerHeight + edge) / 8));
+      else if (lastY > bottom - edge && lastY < bottom) window.scrollBy(0, Math.ceil((lastY - bottom + edge) / 8));
       place();
       raf = requestAnimationFrame(loop);
     };
@@ -1656,7 +1748,11 @@ function sortable(list, itemSel, { handle, longPress = 0, onDrop, canStart }) {
     if (!snap) return;
     const { els, tops, bottoms, idx0, dh } = snap;
     const dy = lastY + scrollY - snap.startPageY;
-    item.style.transform = `translateY(${dy}px) scale(1.02)`;
+    const over = !!zone && lastY > zone.getBoundingClientRect().top - 6;
+    if (over !== hot) { hot = over; zone.classList.toggle('hot', hot); item.classList.toggle('trashing', hot); haptic(hot ? 14 : 6); }
+    // over the trash: the card stays parked just above it (still visible) instead of sliding underneath
+    const shownDy = hot ? Math.min(dy, zone.getBoundingClientRect().top - 10 - (bottoms[idx0] - scrollY)) : dy;
+    item.style.transform = `translateY(${shownDy}px) scale(${hot ? 0.9 : 1.02})`;
     const center = (tops[idx0] + bottoms[idx0]) / 2 + dy;
     let target = 0;
     els.forEach((el, i) => { if (i !== idx0 && (tops[i] + bottoms[i]) / 2 < center) target++; });
@@ -1672,6 +1768,20 @@ function sortable(list, itemSel, { handle, longPress = 0, onDrop, canStart }) {
   const finish = () => {
     const { els, tops, bottoms, idx0, target } = snap;
     haptic(10);
+    if (hot) { // dropped on the trash: shrink away, put the others back, remove
+      const el = item, id = el.dataset.id;
+      hideZone();
+      el.style.transition = 'transform .24s cubic-bezier(.4,0,.6,1), opacity .24s';
+      el.style.transform = `${el.style.transform.replace(/scale\([^)]*\)/, '')} scale(.6)`; el.style.opacity = '0';
+      els.forEach((x) => { if (x !== el) x.style.transform = ''; });
+      setTimeout(() => {
+        els.forEach((x) => { x.style.transition = ''; x.style.transform = ''; });
+        el.classList.remove('dragging', 'trashing'); list.classList.remove('sorting');
+        sortActive = false; onRemove(id);
+      }, 250);
+      return;
+    }
+    hideZone();
     const finalTop = target > idx0 ? bottoms[target] - (bottoms[idx0] - tops[idx0]) : target < idx0 ? tops[target] : tops[idx0];
     item.style.transition = EASE;
     item.style.transform = `translateY(${finalTop - tops[idx0]}px)`;
@@ -2225,7 +2335,7 @@ const TOUR = [
   { route: () => '#/', sel: '.card.rc .sub', title: 'At a glance', text: 'Elevation, state, base depth — and what\'s falling right now (Light, Snow, Heavy, Mix or Blizzard).' },
   { route: () => '#/', sel: '.card.rc .mstatus', title: 'Open or closed', text: 'Live from the resort\'s lift feed. The green circle fills with the share of lifts running; closed resorts show their opening date.' },
   { route: () => '#/', sel: '.card.rc .scroller', title: 'Snow, past and future', text: 'White bars are snow, blue is a rain/snow mix. Swipe to see the past 15 days or days 11–15 — every card moves together.', tryit: 'Try it — swipe the bars sideways.' },
-  { route: () => '#/', sel: '.swc', title: 'Hold, drag or swipe', text: 'Press and hold a card to drag it into a new spot. Swipe a favorite left to remove it. Pull down anywhere to refresh.' },
+  { route: () => '#/', sel: '.swc', title: 'Hold to rearrange or remove', text: 'Press and hold a card to lift it. Drag it to a new spot, or drop it on the trash at the bottom to remove it from your favorites. Pull down anywhere to refresh.' },
   // Mountain page
   { route: () => `#/resort/${tourResort()}`, sel: '#tabs', title: 'Tap any mountain', text: 'Its page has the snow summary, live cams, weather, trail map, food and the snow report. Tap a tab to jump there.' },
   { route: () => `#/resort/${tourResort()}`, sel: '.ddlinks', title: 'Day-by-day & hourly', text: 'Open the detailed Day/Night forecast or the hourly view. You can also tap any day in the bars.' },
@@ -3702,45 +3812,6 @@ document.addEventListener('wheel', (e) => {
   wheelTimer = setTimeout(() => { SX.mode = 'free'; SX.v = 0; animate(); }, 160);
 }, { passive: false });
 window.addEventListener('resize', applyX);
-
-// ---------- swipe a home card left to reveal its trash can ----------
-(() => {
-  const OPEN = 92;
-  let g = null, openEl = null;
-  const setX = (w, x, anim) => { const c = w.querySelector('.card'); c.style.transition = anim ? 'transform .22s cubic-bezier(.2,.8,.2,1)' : 'none'; c.style.transform = x ? `translateX(${x}px)` : ''; w.classList.toggle('open', x < -10); };
-  const close = () => { if (openEl) { setX(openEl, 0, true); openEl = null; } };
-  document.addEventListener('touchstart', (e) => {
-    const w = e.target instanceof Element && e.target.closest('.swc');
-    if (openEl && (!w || w !== openEl || !e.target.closest('.sw-del'))) { if (!e.target.closest?.('.sw-del')) { close(); if (w) { g = null; return; } } }
-    if (!w || !w.querySelector('.sw-del') || e.target.closest('[data-strip], .star, .sw-del') || sortActive) { g = null; return; }
-    const t = e.touches[0];
-    g = { w, x0: t.clientX, y0: t.clientY, axis: null, base: w === openEl ? -OPEN : 0, x: 0 };
-  }, { passive: true });
-  document.addEventListener('touchmove', (e) => {
-    if (!g) return;
-    const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
-    if (!g.axis) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; g.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y'; }
-    if (g.axis !== 'x' || sortActive) { g = null; return; }
-    e.preventDefault();
-    let x = g.base + dx;
-    if (x > 0) x = x * 0.2; // resist dragging right
-    if (x < -OPEN) x = -OPEN + (x + OPEN) * 0.35; // and past the button
-    g.x = x; setX(g.w, x, false);
-  }, { passive: false });
-  const end = () => {
-    if (!g) return;
-    const { w, axis, x } = g; g = null;
-    if (axis !== 'x') return;
-    const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
-    document.addEventListener('click', stop, { capture: true, once: true });
-    setTimeout(() => document.removeEventListener('click', stop, true), 350);
-    if (x < -OPEN / 2) { if (openEl && openEl !== w) close(); setX(w, -OPEN, true); openEl = w; }
-    else { setX(w, 0, true); if (openEl === w) openEl = null; }
-  };
-  document.addEventListener('touchend', end, { passive: true });
-  document.addEventListener('touchcancel', end, { passive: true });
-  window.addEventListener('hashchange', () => { openEl = null; });
-})();
 
 // ---------- pull down to refresh (iOS home-screen apps have no built-in one) ----------
 async function hardRefresh() {

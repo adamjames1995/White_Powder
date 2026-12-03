@@ -1244,3 +1244,33 @@ html[data-theme="light"] .hd-row .seg-ctl.views .pass-ikon.on { color: #111; }
 .powstack { display: grid; }
 .powstack > .powmini { grid-area: 1 / 1; visibility: hidden; }
 .powstack > .powmini.on { visibility: visible; }
+
+/* sliding thumbs in the filter controls (tap or drag across) */
+.hd-row .seg-ctl, .hd-row .levelbar.mini { position: relative; touch-action: pan-y; }
+.hd-row .seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--w, 0); transform: translate3d(var(--x, 0), 0, 0); border-radius: 9px; pointer-events: none;
+  background: rgba(255,255,255,.16); box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  transition: transform .34s cubic-bezier(.3, 1.3, .5, 1), width .34s cubic-bezier(.3, 1.3, .5, 1), background-color .2s; }
+.hd-row .scrubbing > .seg-thumb { transform: translate3d(var(--x, 0), 0, 0) scale(1.04); }
+.hd-row .seg-ctl.views > .seg-thumb { background: #3f7fe0; }
+.hd-row .seg-ctl.views > .seg-thumb[data-sel=epic] { background: #ff8c00; }
+.hd-row .seg-ctl.views > .seg-thumb[data-sel=ikon] { background: #ffd200; }
+.hd-row .seg-ctl button, .hd-row .levelbar.mini button { position: relative; z-index: 1; transition: color .2s; }
+.hd-row .seg-ctl button.on, .hd-row .levelbar.mini button.on, .hd-row .seg-ctl.views .pass-epic.on, .hd-row .seg-ctl.views .pass-ikon.on { background: none; box-shadow: none; }
+.hd-row .scrubbing > button.on:not(.hover) { color: rgba(235,235,245,.78); }
+.hd-row .scrubbing > button.hover { color: #fff; }
+.hd-row .seg-ctl.views.scrubbing > button.pass-ikon.hover, .hd-row .seg-ctl.views:not(.scrubbing) > .pass-ikon.on { color: #111; }
+html[data-theme="light"] .hd-row .levelbar.mini > .seg-thumb { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+html[data-theme="light"] .hd-row .levelbar.mini button.on { background: none; box-shadow: none; }
+html[data-theme="light"] .hd-row .scrubbing > button.on:not(.hover) { color: rgba(30,30,35,.8); }
+html[data-theme="light"] .hd-row .levelbar.mini.scrubbing > button.hover { color: #111; }
+
+/* hold a card → drop it on the trash over the bottom panel to remove it from favorites */
+.trash-zone { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; height: calc(var(--tabh, 90px) + 2px); padding-bottom: env(safe-area-inset-bottom);
+  display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 26px 26px 0 0;
+  background: rgba(60, 20, 22, .92); color: #ffb4b4; font-size: 15px; font-weight: 600; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  transform: translateY(100%); transition: transform .28s cubic-bezier(.2,.8,.2,1), background-color .18s, color .18s; }
+.trash-zone.in { transform: none; }
+.trash-zone svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .18s; }
+.trash-zone.hot { background: rgba(214, 59, 59, .96); color: #fff; }
+.trash-zone.hot svg { transform: scale(1.2) rotate(-8deg); }
+.swc.trashing > .card { outline-color: #e5484d; box-shadow: 0 12px 30px rgba(0,0,0,.5); }

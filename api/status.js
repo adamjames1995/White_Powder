@@ -173,7 +173,48 @@ function fromJsonFeed(data, f) {
   return (Array.isArray(list) ? list : []).map((l) => ({ name: String(dig(l, f.nameKey) || '').trim(), raw: String(dig(l, f.statusKey) ?? ''), status: coerce(dig(l, f.statusKey)), wait: null, type: '' })).filter((l) => l.name);
 }
 
+// ---- Phone relay for Vail resorts --------------------------------------------------------------------
+// Vail's sites block server requests, so an iPhone Shortcut fetches the pages over the phone's own connection
+// and posts the HTML here. ?jobs=1 lists the pages to fetch (Vail resorts someone looked at in the last 6 h, plus
+// the built-in favorites); POST ?ingest=<id>&token=… stores the parsed lifts for 90 minutes.
+const VAIL_IDS = () => Object.entries(ALL).filter(([, f]) => f.type === 'vail').map(([k]) => k);
+const ALWAYS = ['kirkwood', 'stevens', 'whistler-blackcomb'];
+const INGEST_TTL = 90 * 60;
+async function rawBody(req) {
+  if (typeof req.body === 'string') return req.body;
+  if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');
+  if (req.body && typeof req.body === 'object' && typeof req.body.html === 'string') return req.body.html; // Shortcut sends JSON { html }
+  if (req.body && typeof req.body === 'object' && Object.keys(req.body).length) return JSON.stringify(req.body);
+  const chunks = []; for await (const c of req) chunks.push(c); return Buffer.concat(chunks).toString('utf8');
+}
+async function relay(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.query.jobs) {
+    const ids = [];
+    for (const k of VAIL_IDS()) {
+      let want = ALWAYS.includes(k);
+      if (!want) try { want = !!(await redis('GET', `wp:want:${k}`)); } catch {}
+      if (want) ids.push(k);
+    }
+    const lines = ids.map((k) => `${k} ${ALL[k].url}`);
+    return res.status(200).setHeader('content-type', 'text/plain').send(lines.join('\n'));
+  }
+  const tok = process.env.INGEST_TOKEN;
+  if (!tok || req.query.token !== tok) return res.status(401).json({ error: 'bad token (set INGEST_TOKEN in Vercel and use it in the Shortcut)' });
+  const id = String(req.query.ingest).replace(/[^a-z0-9-]/gi, '');
+  if (!ALL[id] || ALL[id].type !== 'vail') return res.status(400).json({ error: `unknown Vail resort ${id}` });
+  const html = await rawBody(req);
+  let lifts;
+  try { lifts = fromVailHtml(html); } catch (e) { return res.status(422).json({ ok: false, id, error: e.message, got: html.length }); }
+  const sum = summarize(lifts);
+  const keep = { at: new Date().toISOString(), countOnly: !!lifts.countOnly, hours: lifts.hours || null,
+    lifts: lifts.map(({ name, status, wait, raw }) => ({ name, status, wait, raw })) };
+  await redis('SET', `wp:ingest:${id}`, JSON.stringify(keep), 'EX', INGEST_TTL);
+  return res.status(200).json({ ok: true, id, open: sum.open, total: sum.total });
+}
+
 export default async function handler(req, res) {
+  if (req.query.jobs || req.query.ingest) return relay(req, res);
   const [id, feed] = resolveFeed(String(req.query.id || '').replace(/[^a-z0-9-]/gi, ''), parseFloat(req.query.lat), parseFloat(req.query.lon), String(req.query.name || ''));
   if (!feed) { res.setHeader('Cache-Control', 's-maxage=86400'); return res.status(200).json({ found: false }); }
   try {
@@ -182,9 +223,14 @@ export default async function handler(req, res) {
     else if (feed.type === 'json') lifts = fromJsonFeed(JSON.parse(await get(feed.url, 'application/json')), feed);
     // Vail's pages currently answer server requests with an Akamai error page (and Liftie's API refuses us too),
     // so these will report unavailable until that changes; the page's own summary count is used if it comes back.
-    else lifts = fromVailHtml(await get(feed.url, 'text/html'));
+    else {
+      try { await redis('SET', `wp:want:${id}`, '1', 'EX', 6 * 3600); } catch {}
+      let got = null; try { got = JSON.parse((await redis('GET', `wp:ingest:${id}`)) || 'null'); } catch {}
+      if (got?.lifts?.length) { lifts = got.lifts.map((l) => ({ ...l, type: '' })); lifts.hours = got.hours; lifts.countOnly = got.countOnly; lifts.relayAt = got.at; }
+      else lifts = fromVailHtml(await get(feed.url, 'text/html'));
+    }
     if (!lifts.length) throw new Error('feed returned no lifts');
-    res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+    res.setHeader('Cache-Control', lifts.relayAt ? 's-maxage=60' : 's-maxage=300, stale-while-revalidate=600');
     const sum = summarize(lifts);
     if (feed.totalLifts && sum.total < feed.totalLifts) { sum.closed += feed.totalLifts - sum.total; sum.total = feed.totalLifts; }
     // Per-lift detail (wait times where the resort publishes them) and runs with grooming, for Powder AI.
@@ -197,7 +243,7 @@ export default async function handler(req, res) {
       if (sum.open > 0) { last = { open: sum.open, total: sum.total, at: new Date().toISOString() }; await redis('SET', `wp:lastopen:${id}`, JSON.stringify(last), 'EX', 60 * 60 * 24 * 21); }
       else { const v = await redis('GET', `wp:lastopen:${id}`); last = v ? JSON.parse(v) : null; }
     } catch { /* Redis optional */ }
-    res.status(200).json({ found: true, id, url: feed.page || feed.url, ...sum, countOnly: !!lifts.countOnly, lastOpen: last, hours: lifts.hours || null, lifts: liftList, runs, hasWaits: liftList.some((l) => l.wait != null), source: 'resort lift-status feed', fetchedAt: new Date().toISOString(),
+    res.status(200).json({ found: true, id, url: feed.page || feed.url, ...sum, countOnly: !!lifts.countOnly, relayAt: lifts.relayAt || null, lastOpen: last, hours: lifts.hours || null, lifts: liftList, runs, hasWaits: liftList.some((l) => l.wait != null), source: 'resort lift-status feed', fetchedAt: new Date().toISOString(),
       ...(req.query.debug === 'runs' ? { liftKeys: lifts.liftKeys, runKeys: [...new Set((lifts.runsRaw || []).flatMap((o) => Object.keys(o)))], areaKeys: lifts.areaKeys, sample: (lifts.runsRaw || []).slice(0, 2) } : {}) });
   } catch (e) {
     res.setHeader('Cache-Control', 's-maxage=120');

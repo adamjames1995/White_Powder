@@ -1159,7 +1159,7 @@ function statusInfo(r) {
   if (st && !st.error && st.found !== false && st.total > 0) {
     const why = [...new Set((st.reasons || []).map((x) => holdWhy(x.text)))].join(', ');
     if (st.open > 0) {
-      return { cls: 'open', text: `Open · ${st.open}/${st.total} lifts`, note: `Today ${fmtHM(h.open)}–${fmtHM(h.close)}${st.hold ? ` · ${st.hold} on hold${why ? ` (${why})` : ''}` : ''}`, pctOf: [st.open, st.total] };
+      return { cls: 'open', text: `Open · ${st.open}/${st.total} lifts`, note: `${st.relayAt && Date.now() - Date.parse(st.relayAt) > 20 * 60e3 ? `as of ${whenShort(st.relayAt)} · ` : ''}Today ${fmtHM(h.open)}–${fmtHM(h.close)}${st.hold ? ` · ${st.hold} on hold${why ? ` (${why})` : ''}` : ''}`, pctOf: [st.open, st.total] };
     }
     if (st.hold > 0) return { cls: 'hold', text: `On hold · ${st.hold} lift${st.hold > 1 ? 's' : ''} paused`, note: `${why || 'Usually wind or weather'} · Today ${fmtHM(h.open)}–${fmtHM(h.close)}` };
     if (future) return { cls: 'closed', text: `Closed · Opens ${when}`, note: opensNote };

@@ -196,14 +196,15 @@ async function relay(req, res) {
       if (!want) try { want = !!(await redis('GET', `wp:want:${k}`)); } catch {}
       if (want) ids.push(k);
     }
-    const lines = ids.map((k) => `${k} ${ALL[k].url}`);
+    const lines = ids.map((k) => `${ALL[k].url}#wp=${k}`); // the #wp= tag tells us which resort a posted page is
     return res.status(200).setHeader('content-type', 'text/plain').send(lines.join('\n'));
   }
   const tok = process.env.INGEST_TOKEN;
   if (!tok || req.query.token !== tok) return res.status(401).json({ error: 'bad token (set INGEST_TOKEN in Vercel and use it in the Shortcut)' });
-  const id = String(req.query.ingest).replace(/[^a-z0-9-]/gi, '');
-  if (!ALL[id] || ALL[id].type !== 'vail') return res.status(400).json({ error: `unknown Vail resort ${id}` });
   const html = await rawBody(req);
+  const tag = String(req.body?.url || req.query.url || '').match(/#wp=([a-z0-9-]+)/i)?.[1];
+  const id = String(ALL[req.query.ingest] ? req.query.ingest : tag || '').replace(/[^a-z0-9-]/gi, '');
+  if (!ALL[id] || ALL[id].type !== 'vail') return res.status(400).json({ error: `unknown Vail resort ${id || '(missing #wp= tag)'}` });
   let lifts;
   try { lifts = fromVailHtml(html); } catch (e) { return res.status(422).json({ ok: false, id, error: e.message, got: html.length }); }
   const sum = summarize(lifts);

@@ -90,6 +90,13 @@ const VAIL = ['closed', 'open', 'hold', 'scheduled'];
 // Vail Resorts pages: the top-level Lifts array only lists lifts that are currently running;
 // the full list lives under each GroomingArea. Merge both (deduped) and cross-check with the
 // "4 / 13 Lifts Open" figure printed on the page.
+/** Liftie API: { lifts: { status: { "Lift name": "open" | "closed" | "hold" | "scheduled" } } } */
+export function fromLiftie(j) {
+  const st = j?.lifts?.status || {};
+  const lifts = Object.entries(st).map(([name, v]) => ({ name, raw: String(v), status: coerce(v), wait: null, type: '' }));
+  if (!lifts.length) throw new Error('liftie: no lifts');
+  return lifts;
+}
 export function pageLiftCount(html) {
   const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
   const m = text.match(/(\d+)\s*\/\s*(\d+)\s*Lifts?\s*Open/i) || text.match(/Lifts?\s*Open\s*(\d+)\s*\/\s*(\d+)/i);
@@ -173,7 +180,12 @@ export default async function handler(req, res) {
     let lifts;
     if (feed.type === 'mtnpowder') lifts = fromMtnpowder(JSON.parse(await get(`https://mtnpowder.com/feed/${feed.id}/lifts`, 'application/json')));
     else if (feed.type === 'json') lifts = fromJsonFeed(JSON.parse(await get(feed.url, 'application/json')), feed);
-    else lifts = fromVailHtml(await get(feed.url, 'text/html'));
+    else {
+      // Vail's pages now reject server requests (Akamai error page). Use Liftie's public API for these resorts,
+      // falling back to the page itself in case it ever comes back.
+      try { lifts = fromLiftie(JSON.parse(await get(`https://liftie.info/api/resort/${encodeURIComponent(id)}`, 'application/json'))); }
+      catch (e1) { try { lifts = fromVailHtml(await get(feed.url, 'text/html')); } catch (e2) { e2.message = `liftie: ${e1.message}; page: ${e2.message}`; throw e2; } }
+    }
     if (!lifts.length) throw new Error('feed returned no lifts');
     res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
     const sum = summarize(lifts);

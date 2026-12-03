@@ -250,12 +250,16 @@ function render() {
 }
 
 // Shared bar scale across all resorts (history + 15-day forecast) so heights compare honestly.
+// One bar scale for every strip on screen AND every elevation: switching Base / Mid / Summit keeps the same
+// yardstick, so bars visibly grow toward the summit instead of each level re-stretching to fill the box.
 function sharedScale() {
-  return Math.max(12, ...shownList().list.concat(location.hash.startsWith('#/resort/') ? [byId(location.hash.split('/')[2])].filter(Boolean) : []).flatMap((r) => {
-    const s = state.data?.[r.id]?.[getLevel()];
-    return s ? [...historyDays(r, s).map((d) => d.snow), ...s.days.slice(0, 15).map((d) => d.snow)] : [];
-  }));
+  return Math.max(12, ...shownList().list.concat(location.hash.startsWith('#/resort/') ? [byId(location.hash.split('/')[2])].filter(Boolean) : []).flatMap((r) =>
+    LEVEL_IDS.flatMap((lv) => {
+      const s = state.data?.[r.id]?.[lv];
+      return s ? [...historyDays(r, s).map((d) => d.snow), ...s.days.slice(0, 15).map((d) => d.snow)] : [];
+    })));
 }
+const LEVEL_IDS = ['base', 'mid', 'summit'];
 
 /** Past days: SNOTEL-reported daily new snow when available, otherwise modeled. */
 function historyDays(r, s) {
@@ -604,7 +608,7 @@ function renderHome() {
     </div>
 `;
   const dock = syncDock(dockHtml);
-  const homeKey = `${view}|${lvl}|${sortKey}`;
+  const homeKey = `${view}|${sortKey}`; // elevation changes patch in place so the bars can animate
   if (app.dataset.home === homeKey && app.querySelector('.updated')) morphHome(html); // background update: patch only what changed
   else {
     app.innerHTML = html; app.dataset.home = homeKey;
@@ -708,6 +712,18 @@ function badge(r, cls = '') {
 }
 
 /** (Re)render every strip container on the page, keeping scroll position after the first mount. */
+function morphBars(el, from) {
+  const bars = [...el.querySelectorAll('.bar')];
+  if (bars.length !== from.length) return;
+  const to = bars.map((b) => b.offsetHeight);
+  bars.forEach((b, i) => { if (from[i] !== to[i]) { b.style.transition = 'none'; b.style.height = `${from[i]}px`; } });
+  void el.offsetHeight; // commit the starting heights
+  bars.forEach((b, i) => {
+    if (from[i] === to[i]) return;
+    b.style.transition = 'height .5s cubic-bezier(.22, .9, .25, 1)'; b.style.height = `${to[i]}px`;
+    b.addEventListener('transitionend', () => { b.style.transition = ''; if (b.classList.contains('zero')) b.style.height = ''; }, { once: true });
+  });
+}
 function mountStrips(labels, onlyId) {
   const scale = sharedScale();
   queueMicrotask(applyX);
@@ -721,10 +737,17 @@ function mountStrips(labels, onlyId) {
     if (!first && !onlyId && el._s === s && el.dataset.scale === sk) return; // unchanged: leave it alone
     el._s = s; el.dataset.scale = sk;
     const compact = el.classList.contains('compact');
-    el.innerHTML = snowStrip(historyDays(r, s), s.days.slice(0, 15), last24Box(r, s, compact), scale, labels || el.dataset.labels === '1', compact);
+    // switching elevation: remember the bars so the new ones can grow/shrink from where the old ones were
+    const morph = !first && el.dataset.lvl && el.dataset.lvl !== getLevel() && !matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? [...el.querySelectorAll('.bar')].map((b) => b.offsetHeight) : null;
+    el.dataset.lvl = getLevel();
+    const html = snowStrip(historyDays(r, s), s.days.slice(0, 15), last24Box(r, s, compact), scale, labels || el.dataset.labels === '1', compact);
+    if (!first && html === el._html) return; // same picture (e.g. station data re-check): don't interrupt an animation
+    el._html = html; el.innerHTML = html;
     const histW = el.querySelector('.seg.hist')?.offsetWidth || 0;
     const home = Math.max(0, histW - (compact ? 8 : 18)); // resting spot: a sliver of history peeking, then Last 24 Hours
     el.dataset.home = String(home);
+    if (morph) morphBars(el, morph);
     if (first && SX.page !== location.hash) { SX.page = location.hash; SX.x = home; SX.v = 0; SX.raw = false; }
     el.dataset.mounted = '1';
   });

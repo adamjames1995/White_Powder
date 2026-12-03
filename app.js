@@ -405,7 +405,7 @@ function dayInsight(r, i) {
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
 function bestDay(r) {
-  const start = new Date().getHours() >= 14 || statusInfo(r).cls === 'closed' ? 1 : 0; // skip today if it's late or the resort is closed
+  const start = resortHour(r) >= 14 || statusInfo(r).cls === 'closed' ? 1 : 0; // skip today if it's late or the resort is closed
   let best = null;
   for (let i = start; i < start + 3; i++) { const x = dayInsight(r, i); if (x && (!best || x.score > best.score)) best = x; }
   return best;
@@ -415,8 +415,12 @@ const localIso = (off) => { const x = new Date(); x.setDate(x.getDate() + off); 
 const dayName = (date) => (date === localIso(0) ? 'Today' : date === localIso(1) ? 'Tmrw' : date === localIso(-1) ? 'Yday' : dow(date));
 // Original little bluebird mark, shown when today's ski hours look clear (≤25 % cloud, no snow falling).
 const BLUEBIRD_SVG = '<img class="bbird" src="/media/bluebird.png" alt="" aria-hidden="true">';
-function bluebirdChip(s) {
-  const d = s?.days?.[0]; if (!d || !Number.isFinite(d.dayCloud) || d.dayCloud > 25 || (d.daySnowIn || 0) >= 0.5 || new Date().getHours() >= 16) return '';
+/** Bird only when it's actually bluebird there right now: a clear ski day in the forecast, clear skies in the
+ *  live check, and daytime at the resort. (Stowe at 6 pm Eastern under clouds gets no bird.) */
+function bluebirdChip(s, r) {
+  const d = s?.days?.[0]; if (!d || !Number.isFinite(d.dayCloud) || d.dayCloud > 25 || (d.daySnowIn || 0) >= 0.5) return '';
+  const h = resortHour(r); if (h < 7 || h >= 16) return '';
+  const k = skyNow(s, r); if (k && k !== 'clear') return '';
   return ` · <span class="wxmini bluebird" title="Bluebird day — sunny skies (${d.dayCloud}% cloud)">${BLUEBIRD_SVG}</span>`;
 }
 const SHORT_Q = { 'packed-powder': 'Packed', wet: 'Wet', corn: 'Corn' };
@@ -832,7 +836,7 @@ function renderHome() {
           ${badge(r, 'sm')}
           <div class="rc-title">
             <h2><span class="rc-name">${esc(r.name)}</span>${passChip(r)}</h2>
-            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : bluebirdChip(s) || skyChip(skyNow(s, r))}</div>
+            <div class="sub">${driveChip(r) || `<span title="${LEVELS[getLevel()]} elevation">${Number(levelFt(r) || 0).toLocaleString()}′</span> · `}<span title="${esc(r.state || r.country || '')}">${esc(placeAbbr(r))}</span><span class="depth" id="depth-${r.id}">${depthChip(r)}</span>${wx ? ` · <span class="wxmini ${wx.kind}" title="${esc(wx.label)} now">${WX_ICON[wx.kind]} ${WX_SHORT[wx.kind]}</span>` : bluebirdChip(s, r) || skyChip(skyNow(s, r))}</div>
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
             ${scoreChip(r)}
           </div>
@@ -986,6 +990,13 @@ function precipFx(wx) {
 /** Not snowing: a subtle sky backdrop for the card — sun, drifting clouds or fog — from current conditions. */
 // Current sky per resort+elevation from one cheap batched "current conditions" call (independent of the big
 // forecast download, so it's never stuck on an old cached forecast). Weather codes 45/48 are reported fog.
+/** Hour of day at the resort (not on your phone): Stowe is 3 h ahead of California. */
+function resortMinutes(r) {
+  const off = r ? [...skyCache.entries()].find(([k]) => k.startsWith(`${r.id}:`))?.[1]?.off : null;
+  const secs = Number.isFinite(off) ? off : r && Number.isFinite(r.lon) ? Math.round(r.lon / 15) * 3600 : -new Date().getTimezoneOffset() * 60;
+  const t = new Date(Date.now() + secs * 1000); return t.getUTCHours() * 60 + t.getUTCMinutes();
+}
+const resortHour = (r) => Math.floor(resortMinutes(r) / 60);
 function ensureSky(list) {
   const lvl = getLevel();
   for (const r of list) {
@@ -1005,7 +1016,7 @@ async function flushSky() {
   try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; }
   catch { try { const j = await getJSON(`/api/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; } catch {} }
   if (!arr) return;
-  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, at: Date.now() }); });
+  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, off: arr[i].utc_offset_seconds, at: Date.now() }); });
   try { localStorage.setItem('wp:sky:v1', JSON.stringify(Object.fromEntries(skyCache))); } catch {}
   if (location.hash.length <= 2) rerenderHomeSoon(); else if (location.hash.startsWith('#/resort/')) { const r = byId(location.hash.split('/')[2]); const t = document.querySelector('.dtitle'); if (r && t && !t.querySelector('.sky,.flakes')) { const k = skyNow(state.data?.[r.id]?.[getLevel()], r); if (k) t.insertAdjacentHTML('afterbegin', skyFx(k)); } }
 }
@@ -1013,7 +1024,7 @@ function skyNow(s, r) {
   const live = r ? skyCache.get(`${r.id}:${getLevel()}`) : null;
   const c = live ? { cloudPct: live.cloud, rh: live.rh, code: live.code } : s?.current;
   if (!c || !Number.isFinite(c.cloudPct)) return null;
-  const h = new Date().getHours(), day = h >= 7 && h < 17;
+  const h = resortHour(r), day = h >= 7 && h < 17;
   if (c.code === 45 || c.code === 48) return 'fog';
   if (Number.isFinite(c.rh) && c.rh >= 94 && c.cloudPct >= 90) return 'fog'; // inside the cloud deck = fog on the hill
   if (c.cloudPct <= 25) return day ? 'clear' : null;
@@ -1143,7 +1154,7 @@ function statusInfo(r) {
   const future = !seasonOpen;
   const when = `${op.est ? '~' : ''}${fmtDate(opening)}`;
   const opensNote = op.typical ? 'Typical date' : op.est ? 'Projected' : 'Announced';
-  const h = hoursFor(r), nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const h = hoursFor(r), nowMin = resortMinutes(r); // the resort's local time, not the phone's
   const hrs = `Lifts ${fmtHM(h.open)}–${fmtHM(h.close)}`;
   if (st && !st.error && st.found !== false && st.total > 0) {
     const why = [...new Set((st.reasons || []).map((x) => holdWhy(x.text)))].join(', ');

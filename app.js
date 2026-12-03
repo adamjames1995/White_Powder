@@ -68,7 +68,9 @@ const deg = (v) => (v == null ? '–' : `${tRound(v)}°`);
 const ft = (v) => (v == null ? '–' : `${(Math.round(v / 100) * 100).toLocaleString()}'`);
 const mph = (v) => (v == null ? '–' : `${Math.round(v)}`);
 const dayDate = (iso) => new Date(`${iso}T12:00:00`);
-const dow = (iso) => dayDate(iso).toLocaleDateString('en-US', { weekday: 'short' });
+// toLocaleDateString builds a new formatter every call (slow ×1000s per render) — use one shared formatter + memo
+const WD_FMT = new Intl.DateTimeFormat('en-US', { weekday: 'short' }), DOW_MEMO = new Map();
+const dow = (iso) => { let v = DOW_MEMO.get(iso); if (v === undefined) { v = WD_FMT.format(dayDate(iso)); DOW_MEMO.set(iso, v); } return v; };
 const dom = (iso) => dayDate(iso).getDate();
 const ago = (ms) => {
   const m = Math.round((Date.now() - ms) / 60000);
@@ -406,7 +408,7 @@ function bestDay(r) {
 }
 const scoreCls = (s) => (s >= 80 ? 'epic' : s >= 65 ? 'great' : s >= 50 ? 'good' : s >= 35 ? 'fair' : 'meh');
 const localIso = (off) => { const x = new Date(); x.setDate(x.getDate() + off); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-const dayName = (date) => (date === localIso(0) ? 'Today' : date === localIso(1) ? 'Tmrw' : date === localIso(-1) ? 'Yday' : new Date(`${date}T12:00`).toLocaleDateString('en-US', { weekday: 'short' }));
+const dayName = (date) => (date === localIso(0) ? 'Today' : date === localIso(1) ? 'Tmrw' : date === localIso(-1) ? 'Yday' : dow(date));
 // Original little bluebird mark, shown when today's ski hours look clear (≤25 % cloud, no snow falling).
 const BLUEBIRD_SVG = '<img class="bbird" src="/media/bluebird.png" alt="" aria-hidden="true">';
 function bluebirdChip(s) {
@@ -971,7 +973,7 @@ function precipFx(wx) {
 function skyNow(s) {
   const c = s?.current; if (!c || !Number.isFinite(c.cloudPct)) return null;
   const h = new Date().getHours(), day = h >= 7 && h < 17;
-  if (Number.isFinite(c.rh) && c.rh >= 97 && c.cloudPct >= 85) return 'fog';
+  if (Number.isFinite(c.rh) && c.rh >= 94 && c.cloudPct >= 90) return 'fog'; // inside the cloud deck = fog on the hill
   if (c.cloudPct <= 25) return day ? 'clear' : null;
   if (c.cloudPct <= 60) return day ? 'partly' : 'cloudy';
   return 'cloudy';
@@ -1013,6 +1015,7 @@ function morphBars(el, from) {
 function mountStrips(labels, onlyId) {
   const scale = sharedScale();
   queueMicrotask(applyX);
+  const done = [];
   document.querySelectorAll('[data-strip]').forEach((el) => {
     const r = byId(el.dataset.strip);
     if (!r || (onlyId && r.id !== onlyId)) return;
@@ -1030,13 +1033,21 @@ function mountStrips(labels, onlyId) {
     const html = snowStrip(historyDays(r, s), s.days.slice(0, 15), last24Box(r, s, compact), scale, labels || el.dataset.labels === '1', compact);
     if (!first && html === el._html) return; // same picture (e.g. station data re-check): don't interrupt an animation
     el._html = html; el.innerHTML = html;
-    const histW = el.querySelector('.seg.hist')?.offsetWidth || 0;
+    done.push([el, compact, morph, first]);
+  });
+  // Measure after ALL strips are written: one layout pass instead of one forced layout per card.
+  const knownHist = {}; // offscreen cards skip layout (content-visibility) and measure 0 — reuse an onscreen card's width
+  for (const [el, compact, morph, first] of done) {
+    const hist = el.querySelector('.seg.hist');
+    let histW = hist?.offsetWidth || 0;
+    const hk = `${compact}:${hist?.childElementCount || 0}`;
+    if (histW) knownHist[hk] = histW; else histW = knownHist[hk] || 0;
     const home = Math.max(0, histW - (compact ? 8 : 18)); // resting spot: a sliver of history peeking, then Last 24 Hours
     el.dataset.home = String(home);
     if (morph) morphBars(el, morph);
     if (first && SX.page !== location.hash) { SX.page = location.hash; SX.x = home; SX.v = 0; SX.raw = false; }
     el.dataset.mounted = '1';
-  });
+  }
 }
 
 // ---------- open / closed status ----------
@@ -1270,6 +1281,7 @@ function renderResort(r) {
       </div>
     </div>
     <div class="dtitle">
+      ${(() => { const lv = d[getLevel()], w = weatherNow(lv); return w ? precipFx(w) : skyFx(skyNow(lv)); })()}
       <div class="dtitle-row">${badge(r, 'sm')}<h1>${esc(r.name)}</h1></div>
       <div class="mstatus big" id="status-d">${statusLine(r)}</div>
       <div class="fp">Forecast Point <b>${r.summitFt.toLocaleString()} ft</b> <span class="muted">· base ${r.baseFt.toLocaleString()} ft · ${esc(r.region)}</span></div>

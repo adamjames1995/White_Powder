@@ -1274,3 +1274,27 @@ html[data-theme="light"] .hd-row .levelbar.mini.scrubbing > button.hover { color
 .trash-zone.hot { background: rgba(214, 59, 59, .96); color: #fff; }
 .trash-zone.hot svg { transform: scale(1.2) rotate(-8deg); }
 .swc.trashing > .card { outline-color: #e5484d; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+
+/* room for three full cards: status line lives in the panel header, slimmer top bar, tighter card gaps */
+.hd-head { gap: 10px; min-height: 24px; }
+.hd-head > span.updated { flex: 1; min-width: 0; margin: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(235,235,245,.55);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hd-head > span.updated .linkbtn { font-size: 12px; padding: 0; }
+.hd-head .sortpill { width: auto; height: 26px; margin: -3px -2px -3px 0; padding: 0 9px 0 7px; gap: 4px; border-radius: 999px; background: rgba(255,255,255,.07); font-size: 12px; font-weight: 600; color: rgba(235,235,245,.85); }
+.hd-head .sortpill svg { width: 15px; height: 15px; }
+html[data-theme="light"] .hd-head > span.updated { color: rgba(60,60,67,.6); }
+html[data-theme="light"] .hd-head .sortpill { background: rgba(0,0,0,.05); color: rgba(30,30,35,.85); }
+.topbar { padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 6px; }
+body:has(#homedock) main { padding-top: 8px; }
+body:has(#homedock) .swc { margin-bottom: 6px; }
+/* powder alert on one line under the temps (❄9" Thu) so it doesn't make the card taller */
+.rc-side .powmini { flex-direction: row; align-items: baseline; gap: 3px; white-space: nowrap; font-size: 13px; line-height: 1.1; }
+.rc-side .powmini b { font-size: 10px; }
+body:has(#homedock) main { padding-top: 6px; }
+.homedock { padding-top: 7px; padding-bottom: 7px; }
+/* compact right column on home cards: star · temps · powder alert without adding card height */
+.rc-head .rc-side { gap: 2px; }
+.rc-head .ttrio { line-height: 1.08; margin-top: 0; }
+.rc-head .powstack { margin-top: 1px; }
+.rc-head .ttrio { line-height: 1; }
+.rc-head .rc-side .star { line-height: 18px; height: 18px; }

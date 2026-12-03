@@ -484,6 +484,9 @@ function syncDock(html) {
         if (b.dataset.lbl !== n.innerHTML) { b.dataset.lbl = n.innerHTML; b.querySelectorAll(':scope > :not(input.hap)').forEach((c) => c.remove()); [...b.childNodes].filter((c) => c.nodeType === 3).forEach((c) => c.remove()); b.insertAdjacentHTML('afterbegin', n.innerHTML); }
       });
       const os = d.querySelector('.sortpill'), ns = t.content.querySelector('.sortpill');
+      const ou = d.querySelector('.hd-head .updated'), nu = t.content.querySelector('.hd-head .updated');
+      if (ou && nu && ou.innerHTML !== nu.innerHTML) ou.innerHTML = nu.innerHTML;
+      const on = d.querySelector('.sortname'), nn = t.content.querySelector('.sortname'); if (on && nn) on.textContent = nn.textContent;
       if (os && ns) { os.title = ns.title; os.setAttribute('aria-label', ns.getAttribute('aria-label')); const sel = os.querySelector('select'), v = ns.querySelector('option[selected]')?.value; if (sel && v && sel.value !== v) sel.value = v; }
     } else d.innerHTML = html;
     d.dataset.sig = html;
@@ -660,19 +663,17 @@ function renderHome() {
   const lvl = getLevel();
   const sortKey = getSort(), home = getHome(), needsHome = sortKey === 'drive' || sortKey === 'best';
   const html = `${holidayBanner()}
-    <div class="updated">${[
-      PASSES[view] ? `${list.length} ${PASSES[view]} mountains${passBuilding.has(view) ? ' (loading…)' : ''}` : '',
-      needsHome ? `<button class="linkbtn" id="sethome">📍 ${home ? esc(home.label) : 'Set start'}</button>` : '',
-      `⇅ ${SORT_SHORT[sortKey]}`,
-      `Updated ${ago(state.fetchedAt)}`,
-      state.error ? '<span class="err">refresh failed</span>' : '',
-    ].filter(Boolean).join(' · ')}</div>
     ${empty}${cards}
     ${list.length ? legendKey() : ''}
     <p class="support"><a href="#" id="replay-tut">How White Powder works</a> · <a href="${VENMO_URL}" target="_blank" rel="noopener">♥ Support White Powder</a></p>`;
   const dockHtml = `
-    <div class="hd-head"><span>Forecast filters</span>
-      <label class="sortpill" aria-label="Sort mountains: ${esc(SORTS[sortKey])}" title="Sort: ${esc(SORTS[sortKey])}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15M4.5 15.5 8 19l3.5-3.5M16 20V5M12.5 8.5 16 5l3.5 3.5"/></svg>
+    <div class="hd-head"><span class="updated">${[
+      PASSES[view] ? `${list.length} ${PASSES[view]} mountains${passBuilding.has(view) ? ' (loading…)' : ''}` : '',
+      needsHome ? `<button class="linkbtn" id="sethome">📍 ${home ? esc(home.label) : 'Set start'}</button>` : '',
+      `Updated ${ago(state.fetchedAt)}`,
+      state.error ? '<span class="err">refresh failed</span>' : '',
+    ].filter(Boolean).join(' · ')}</span>
+      <label class="sortpill" aria-label="Sort mountains: ${esc(SORTS[sortKey])}" title="Sort: ${esc(SORTS[sortKey])}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15M4.5 15.5 8 19l3.5-3.5M16 20V5M12.5 8.5 16 5l3.5 3.5"/></svg><span class="sortname">${esc(SORT_SHORT[sortKey])}</span>
         <select id="sortby">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === sortKey ? 'selected' : ''}>${v}</option>`).join('')}</select>
       </label></div>
     <div class="hd-row">
@@ -691,7 +692,7 @@ function renderHome() {
 `;
   const dock = syncDock(dockHtml);
   const homeKey = `${view}|${sortKey}`; // elevation changes patch in place so the bars can animate
-  if (app.dataset.home === homeKey && app.querySelector('.updated')) morphHome(html); // background update: patch only what changed
+  if (app.dataset.home === homeKey && app.querySelector('.support')) morphHome(html); // background update: patch only what changed
   else {
     app.innerHTML = html; app.dataset.home = homeKey;
     [...app.children].forEach((el) => { el.dataset.sig = el.outerHTML; });
@@ -892,7 +893,7 @@ function statusInfo(r) {
   const h = hoursFor(r), nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const hrs = `Lifts ${fmtHM(h.open)}–${fmtHM(h.close)}`;
   if (st && !st.error && st.found !== false && st.total > 0) {
-    const why = (st.reasons || []).map((x) => `${x.text}${x.n > 1 ? ` ×${x.n}` : ''}`).join(', ');
+    const why = [...new Set((st.reasons || []).map((x) => holdWhy(x.text)))].join(', ');
     if (st.open > 0) {
       return { cls: 'open', text: `Open · ${st.open}/${st.total} lifts`, note: `Today ${fmtHM(h.open)}–${fmtHM(h.close)}${st.hold ? ` · ${st.hold} on hold${why ? ` (${why})` : ''}` : ''}`, pctOf: [st.open, st.total] };
     }
@@ -975,6 +976,15 @@ function depthChip(r) {
   return '';
 }
 
+// Lift feeds give hold reasons as codes ("anticipated_weather_impact"); say them in a word or two.
+function holdWhy(t) {
+  const s = String(t || '').toLowerCase().replace(/[_-]+/g, ' ').trim();
+  if (/wind/.test(s)) return 'wind';
+  if (/weather|storm|snow|visib|ice|icing/.test(s)) return 'weather';
+  if (/mainten|mechan|repair|technical/.test(s)) return 'maintenance';
+  if (/patrol|avalanche|control/.test(s)) return 'ski patrol';
+  return s.replace(/\b(anticipated|impact|due to|delayed?)\b/g, '').replace(/\s+/g, ' ').trim() || 'hold';
+}
 function obsTime(iso) {
   // SNOTEL times are local station time, e.g. "2026-11-22 07:00"
   const d = new Date(String(iso).replace(' ', 'T'));

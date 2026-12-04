@@ -224,6 +224,16 @@ async function relay(req, res) {
 
 export default async function handler(req, res) {
   if (req.query.jobs || req.query.ingest) return relay(req, res);
+  if (req.query.probe) { // temporary: look for snow-depth fields in resort feeds (hosts limited to known feeds)
+    const hosts = new Set(Object.values(GEN_FEEDS).map((f) => { try { return new URL(f.url.startsWith('http') ? f.url : `https://${f.url}`).host; } catch { return ''; } }));
+    const urls = String(req.query.probe).split('|').slice(0, 12);
+    const out = await Promise.all(urls.map(async (u) => {
+      try { if (!hosts.has(new URL(u).host)) return { u, error: 'host not allowed' };
+        const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } }); const t = await r.text();
+        return { u, status: r.status, len: t.length, keys: [...new Set((t.match(/"[A-Za-z_]*([Dd]epth|[Bb]ase|[Ss]ummit|[Mm]id[A-Za-z]*)[A-Za-z_]*"\s*:\s*[^,}\]]{0,24}/g) || []).slice(0, 14))] };
+      } catch (e) { return { u, error: e.message }; } }));
+    res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(out);
+  }
   const [id, feed] = resolveFeed(String(req.query.id || '').replace(/[^a-z0-9-]/gi, ''), parseFloat(req.query.lat), parseFloat(req.query.lon), String(req.query.name || ''));
   if (!feed) { res.setHeader('Cache-Control', 's-maxage=86400'); return res.status(200).json({ found: false }); }
   try {

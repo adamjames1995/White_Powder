@@ -420,16 +420,8 @@ function coverageOf(r) {
   const st = statusCache.get(r.id)?.data, si = statusInfo(r), lvl = getLevel();
   if (st?.found && !st.countOnly && st.total > 0 && si.cls === 'open' && !si.idle && st.open > 0)
     return { liftPct: (100 * st.open) / st.total, detail: `${st.open}/${st.total} lifts open now` };
-  const rn = reportedNear(r, lvl);
-  if (rn) return { depthIn: rn[1], detail: `${rn[1]}″ at ${LEVELS[rn[0]].toLowerCase()} (resort report)` };
-  // Depth, best source first: the model's depth at the selected elevation (Mid/Summit), then the same base
-  // depth the card shows (measured station, else model at the base), so the two can never disagree.
-  const lv = skyCache.get(`${r.id}:${lvl}`)?.depthIn;
-  if (lvl !== 'base' && Number.isFinite(lv)) return { depthIn: lv, detail: `~${lv}″ snow depth at ${LEVELS[lvl].toLowerCase()} (estimate)` };
-  const o = snotelCache.get(r.id);
-  if (o && !o.error && Number.isFinite(o.depthIn)) return { depthIn: o.depthIn, detail: `${o.depthIn}″ base (measured at ${r.snotel?.name || 'nearby station'})` };
-  const b = modelDepth.get(r.id) ?? skyCache.get(`${r.id}:base`)?.depthIn;
-  if (Number.isFinite(b)) return { depthIn: b, detail: `~${b}″ base (estimate)` };
+  const d = levelDepth(r, lvl);
+  if (d) return { depthIn: d[0], detail: `${d[0]}″${d[1] === 'plus' ? '+' : ''} at ${LEVELS[lvl].toLowerCase()} (${{ rep: 'resort report', plus: 'at least the depth lower down', meas: 'measured', est: 'estimate' }[d[1]]})` };
   return null;
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
@@ -1276,17 +1268,26 @@ const ABBR = { Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', Calif
   Switzerland: 'CH', France: 'FR', Austria: 'AT', Italy: 'IT', Japan: 'JP', Chile: 'CL', Argentina: 'AR', Australia: 'AU', 'New Zealand': 'NZ', Germany: 'DE', Andorra: 'AD', Spain: 'ES', Norway: 'NO', Sweden: 'SE', Canada: 'CA', USA: 'US', 'United States': 'US' };
 const placeAbbr = (r) => { const p = r.state || r.country || ''; return ABBR[p] || (p.length > 12 ? p.split(/[\s,]+/)[0] : p); };
 
-function depthChip(r) {
-  // Always the selected elevation's depth, labeled with that elevation (Base / Mid / Summit), best source first.
-  const lvl = getLevel(), L = LEVELS[lvl], o = snotelCache.get(r.id);
-  const chip = (v, title, est) => ` · <span title="${esc(title)}">${L} <b>${est ? '~' : ''}${snowNum(v)}${sfx()}</b></span>`;
+/** Depth at the selected elevation: [inches, kind, note]. kind: 'rep' exact report, 'plus' at least this much
+ *  (from a lower elevation — snow only gets deeper going up), 'meas' station, 'est' model. */
+function levelDepth(r, lvl = getLevel()) {
+  const below = { base: [], mid: ['base'], summit: ['mid', 'base'] }[lvl];
   const rd = reportedDepth(r, lvl);
-  if (rd != null) return chip(rd, `Reported by ${r.name} at ${L.toLowerCase()}`);
-  if (lvl === 'base' && hasStationDepth(r)) return chip(o.depthIn, `Measured at ${r.snotel?.name || 'nearby'} SNOTEL station${o.time ? ` · ${obsTime(o.time)}` : ''}`);
-  const md = skyCache.get(`${r.id}:${lvl}`)?.depthIn;
-  if (Number.isFinite(md)) return chip(md, `Forecast-model estimate at ${L.toLowerCase()} elevation`, true);
-  if (lvl === 'base' && Number.isFinite(modelDepth.get(r.id))) return chip(modelDepth.get(r.id), 'Forecast-model estimate at base elevation', true);
-  return '';
+  if (rd != null) return [rd, 'rep', `Reported by ${r.name} at ${LEVELS[lvl].toLowerCase()}`];
+  const lower = below.map((k) => [k, reportedDepth(r, k)]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])[0];
+  if (lower) return [lower[1], 'plus', `${r.name} reports ${lower[1]}″ at ${LEVELS[lower[0]].toLowerCase()} — deeper higher up`];
+  const o = snotelCache.get(r.id), station = hasStationDepth(r) ? o.depthIn : null;
+  if (lvl === 'base' && station != null) return [station, 'meas', `Measured at ${r.snotel?.name || 'nearby'} SNOTEL station${o.time ? ` · ${obsTime(o.time)}` : ''}`];
+  const md = skyCache.get(`${r.id}:${lvl}`)?.depthIn, baseKnown = station ?? (Number.isFinite(modelDepth.get(r.id)) ? modelDepth.get(r.id) : null);
+  if (Number.isFinite(md) && lvl !== 'base' && baseKnown != null && md < baseKnown) return [baseKnown, 'plus', `At least the ${baseKnown}″ at the base`];
+  if (Number.isFinite(md)) return [md, 'est', `Forecast-model estimate at ${LEVELS[lvl].toLowerCase()} elevation`];
+  if (baseKnown != null) return lvl === 'base' ? [baseKnown, 'est', 'Forecast-model estimate at base elevation'] : [baseKnown, 'plus', `At least the ${baseKnown}″ at the base`];
+  return null;
+}
+function depthChip(r) {
+  const d = levelDepth(r); if (!d) return '';
+  const [v, kind, title] = d;
+  return ` · <span title="${esc(title)}">${LEVELS[getLevel()]} <b>${kind === 'est' ? '~' : ''}${snowNum(v)}${sfx()}${kind === 'plus' ? '+' : ''}</b></span>`;
 }
 
 // Lift feeds give hold reasons as codes ("anticipated_weather_impact"); say them in a word or two.

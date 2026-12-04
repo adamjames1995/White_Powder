@@ -376,7 +376,10 @@ const getHome = () => { try { return JSON.parse(localStorage.getItem(HOME_KEY) |
 const setHome = (h) => { try { localStorage.setItem(HOME_KEY, JSON.stringify(h)); } catch {} driveCache.clear(); };
 const driveCache = new Map(); // id -> { min, km, est }
 
+/** The resort's own reported depth at an elevation (Alterra resorts publish base / mid / summit). */
+const reportedDepth = (r, lvl) => { const v = statusCache.get(r.id)?.data?.report?.[lvl]; return Number.isFinite(v) ? v : null; };
 function depthOf(r) {
+  if (reportedDepth(r, 'base') != null) return reportedDepth(r, 'base');
   if (hasStationDepth(r)) return snotelCache.get(r.id).depthIn;
   const v = modelDepth.get(r.id);
   return v == null ? null : v;
@@ -414,6 +417,8 @@ function coverageOf(r) {
   const st = statusCache.get(r.id)?.data, si = statusInfo(r), lvl = getLevel();
   if (st?.found && !st.countOnly && st.total > 0 && si.cls === 'open' && !si.idle && st.open > 0)
     return { liftPct: (100 * st.open) / st.total, detail: `${st.open}/${st.total} lifts open now` };
+  const rd = reportedDepth(r, lvl);
+  if (rd != null) return { depthIn: rd, detail: `${rd}″ at ${LEVELS[lvl].toLowerCase()} (resort report)` };
   // Depth, best source first: the model's depth at the selected elevation (Mid/Summit), then the same base
   // depth the card shows (measured station, else model at the base), so the two can never disagree.
   const lv = skyCache.get(`${r.id}:${lvl}`)?.depthIn;
@@ -971,6 +976,7 @@ function renderHome() {
   list.forEach((r) => loadStatus(r).then(() => {
     const el = document.getElementById(`status-${r.id}`);
     if (el) el.innerHTML = statusLine(r);
+    const dp = document.getElementById(`depth-${r.id}`); if (dp && reportedDepth(r, getLevel()) != null) dp.innerHTML = depthChip(r);
   }));
   queueLoad(list.filter((r) => !state.data[r.id]?.[getLevel()]));
 }
@@ -1268,7 +1274,8 @@ const ABBR = { Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', Calif
 const placeAbbr = (r) => { const p = r.state || r.country || ''; return ABBR[p] || (p.length > 12 ? p.split(/[\s,]+/)[0] : p); };
 
 function depthChip(r) {
-  const o = snotelCache.get(r.id);
+  const o = snotelCache.get(r.id), lvl = getLevel(), rd = reportedDepth(r, lvl);
+  if (rd != null) return ` · <span title="Reported by ${esc(r.name)} at ${LEVELS[lvl].toLowerCase()}">${LEVELS[lvl]} <b>${snowNum(rd)}${sfx()}</b></span>`;
   if (hasStationDepth(r)) {
     return ` · <span title="Measured at ${esc(r.snotel?.name || 'nearby')} SNOTEL station${o.time ? ` · ${esc(obsTime(o.time))}` : ''}">Base <b>${snowNum(o.depthIn)}${sfx()}</b></span>`;
   }

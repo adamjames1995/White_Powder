@@ -979,7 +979,7 @@ function renderHome() {
   list.forEach((r) => loadStatus(r).then(() => {
     const el = document.getElementById(`status-${r.id}`);
     if (el) el.innerHTML = statusLine(r);
-    const dp = document.getElementById(`depth-${r.id}`); if (dp && reportedNear(r, getLevel())) dp.innerHTML = depthChip(r);
+    const dp = document.getElementById(`depth-${r.id}`); if (dp) dp.innerHTML = depthChip(r);
   }));
   queueLoad(list.filter((r) => !state.data[r.id]?.[getLevel()]));
 }
@@ -1277,15 +1277,15 @@ const ABBR = { Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', Calif
 const placeAbbr = (r) => { const p = r.state || r.country || ''; return ABBR[p] || (p.length > 12 ? p.split(/[\s,]+/)[0] : p); };
 
 function depthChip(r) {
-  const o = snotelCache.get(r.id), rn = reportedNear(r, getLevel());
-  if (rn) return ` · <span title="Reported by ${esc(r.name)} at ${LEVELS[rn[0]].toLowerCase()}">${LEVELS[rn[0]]} <b>${snowNum(rn[1])}${sfx()}</b></span>`;
-  if (hasStationDepth(r)) {
-    return ` · <span title="Measured at ${esc(r.snotel?.name || 'nearby')} SNOTEL station${o.time ? ` · ${esc(obsTime(o.time))}` : ''}">Base <b>${snowNum(o.depthIn)}${sfx()}</b></span>`;
-  }
-  if (modelDepth.has(r.id)) {
-    const v = modelDepth.get(r.id);
-    return v == null ? '' : ` · <span title="Forecast-model estimate at base elevation">Base <b>~${snowNum(v)}${sfx()}</b></span>`;
-  }
+  // Always the selected elevation's depth, labeled with that elevation (Base / Mid / Summit), best source first.
+  const lvl = getLevel(), L = LEVELS[lvl], o = snotelCache.get(r.id);
+  const chip = (v, title, est) => ` · <span title="${esc(title)}">${L} <b>${est ? '~' : ''}${snowNum(v)}${sfx()}</b></span>`;
+  const rd = reportedDepth(r, lvl);
+  if (rd != null) return chip(rd, `Reported by ${r.name} at ${L.toLowerCase()}`);
+  if (lvl === 'base' && hasStationDepth(r)) return chip(o.depthIn, `Measured at ${r.snotel?.name || 'nearby'} SNOTEL station${o.time ? ` · ${obsTime(o.time)}` : ''}`);
+  const md = skyCache.get(`${r.id}:${lvl}`)?.depthIn;
+  if (Number.isFinite(md)) return chip(md, `Forecast-model estimate at ${L.toLowerCase()} elevation`, true);
+  if (lvl === 'base' && Number.isFinite(modelDepth.get(r.id))) return chip(modelDepth.get(r.id), 'Forecast-model estimate at base elevation', true);
   return '';
 }
 

@@ -105,6 +105,30 @@ export function fromMtnReport(j) {
     new24: n(sr.BaseArea?.Last24HoursIn ?? sr.Last24HoursIn ?? sr.SummitArea?.Last24HoursIn), updated: sr.LastUpdate || null, operating: j.OperatingStatus || null };
   return rep.base != null || rep.mid != null || rep.summit != null ? rep : null;
 }
+/** Resort-reported snow depth from the other feeds (inches): { base, mid, summit }. */
+const fnum = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : null; };
+export function depthFromJson(url, j) {
+  const out = { base: null, mid: null, summit: null };
+  if (/\/dor\/drupal\/snow-reports/.test(url)) {           // Powdr resorts (Snowbird, Copper, Killington…)
+    const r = (Array.isArray(j) ? j : [])[0]; if (!r) return null;
+    const v = fnum(r.base_depth); out.base = v == null ? null : r.unit_of_measurement === 'cm' ? v / 2.54 : v;
+  } else if (/aspensnowmass.*snowreport/.test(url)) {        // Aspen Snowmass
+    const b = j?.snowBase; const v = fnum(b?.inches ?? b?.Inches); out.base = v ?? (fnum(b?.centimeters) != null ? fnum(b.centimeters) / 2.54 : null);
+  } else if (/jacksonhole\.com/.test(url)) {                  // Jackson Hole: totalSnowDepth per location (skip forecasts)
+    const walk = (o, path) => { if (!o || typeof o !== 'object') return;
+      if (o.totalSnowDepth && !/days/.test(path)) { const v = fnum(o.totalSnowDepth.value); if (v != null) {
+        const k = /summit|tram/i.test(path) ? 'summit' : /mid/i.test(path) ? 'mid' : /base/i.test(path) ? 'base' : null; if (k && out[k] == null) out[k] = v; } }
+      for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`); };
+    walk(j, '');
+  } else if (/redresort\.com/.test(url)) {                   // Red Mountain (metric, alpine depth)
+    const v = fnum(j?.MetricAlpineSnowDepth); out.summit = v == null ? null : v / 2.54;
+  } else return null;
+  for (const k of Object.keys(out)) if (out[k] != null) out[k] = Math.round(out[k]);
+  return out.base != null || out.mid != null || out.summit != null ? out : null;
+}
+const depthUrl = (f) => (/\/dor\/drupal\/lifts/.test(f.url) ? f.url.replace('/dor/drupal/lifts', '/dor/drupal/snow-reports')
+  : /aspensnowmass\.com\/aspensnowmass\/liftstatus\/feed/.test(f.url) ? f.url.replace('/liftstatus/feed', '/snowreport/feed')
+  : /jacksonhole\.com\/api\/all\.json|redresort\.com\/report\/full/.test(f.url) ? f.url : null);
 export function pageLiftCount(html) {
   const text = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
   const m = text.match(/(\d+)\s*\/\s*(\d+)\s*Lifts?\s*Open/i) || text.match(/Lifts?\s*Open\s*(\d+)\s*\/\s*(\d+)/i);
@@ -224,28 +248,6 @@ async function relay(req, res) {
 
 export default async function handler(req, res) {
   if (req.query.jobs || req.query.ingest) return relay(req, res);
-  if (req.query.probe) { // temporary: look for snow-depth fields in resort feeds (hosts limited to known feeds)
-    const hosts = new Set(Object.values(GEN_FEEDS).map((f) => { try { return new URL(f.url.startsWith('http') ? f.url : `https://${f.url}`).host; } catch { return ''; } }));
-    const SETS = {
-      a: ['https://www.jacksonhole.com/api/all.json', 'https://api.redresort.com/report/full', 'https://www.boltonvalley.com/wp-admin/admin-ajax.php?action=get_prop_conditions', 'https://vicomap-cdn.resorts-interactive.com/api/details/821'],
-      b: ['https://api.snowbird.com/api/v1/dor/conditions', 'https://api.snowbird.com/api/v1/dor/drupal/snow-reports', 'https://api.coppercolorado.com/api/v1/dor/conditions', 'https://api.snowbird.com/api/v1/dor/snow-report', 'https://api.coppercolorado.com/api/v1/dor/drupal/conditions'],
-      c: ['https://www.aspensnowmass.com/aspensnowmass/snowreport/feed?mountain=Snowmass', 'https://www.aspensnowmass.com/aspensnowmass/snowreport/feed', 'https://www.aspensnowmass.com/aspensnowmass/weather/feed?mountain=Snowmass', 'https://www.aspensnowmass.com/aspensnowmass/conditions/feed?mountain=Snowmass'],
-      d: ['https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Weather/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/SnowReport/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Facilities/Areas/SnowReport/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Snow/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Conditions/All?resortName=bs'],
-    };
-    if (req.query.probe === 'raw') {
-      const RAW = { jh: 'https://www.jacksonhole.com/api/all.json', red: 'https://api.redresort.com/report/full', sb: 'https://api.snowbird.com/api/v1/dor/drupal/snow-reports', asp: 'https://www.aspensnowmass.com/aspensnowmass/snowreport/feed?mountain=Snowmass' };
-      const t = await (await fetch(RAW[req.query.k], { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } })).text();
-      const at = req.query.find ? Math.max(0, t.indexOf(req.query.find) - 200) : +(req.query.o || 0);
-      res.setHeader('Cache-Control', 'no-store'); return res.status(200).setHeader('content-type', 'text/plain').send(t.slice(at, at + 2500));
-    }
-    const urls = SETS[req.query.probe] || String(req.query.probe).split('|').slice(0, 12);
-    const out = await Promise.all(urls.map(async (u) => {
-      try { if (!hosts.has(new URL(u).host)) return { u, error: 'host not allowed' };
-        const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } }); const t = await r.text();
-        return { u, status: r.status, len: t.length, keys: [...new Set((t.match(/"[A-Za-z_]*([Dd]epth|[Bb]ase|[Ss]ummit|[Mm]id[A-Za-z]*)[A-Za-z_]*"\s*:\s*[^,}\]]{0,24}/g) || []).slice(0, 14))] };
-      } catch (e) { return { u, error: e.message }; } }));
-    res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(out);
-  }
   const [id, feed] = resolveFeed(String(req.query.id || '').replace(/[^a-z0-9-]/gi, ''), parseFloat(req.query.lat), parseFloat(req.query.lon), String(req.query.name || ''));
   if (!feed) { res.setHeader('Cache-Control', 's-maxage=86400'); return res.status(200).json({ found: false }); }
   try {
@@ -255,7 +257,13 @@ export default async function handler(req, res) {
       lifts = fromMtnpowder(JSON.parse(lj));
       try { lifts.report = rj ? fromMtnReport(JSON.parse(rj)) : null; } catch { lifts.report = null; }
     }
-    else if (feed.type === 'json') lifts = fromJsonFeed(JSON.parse(await get(feed.url, 'application/json')), feed);
+    else if (feed.type === 'json') {
+      const du = depthUrl(feed);
+      const [lj, dj] = await Promise.all([get(feed.url, 'application/json'), du && du !== feed.url ? get(du, 'application/json').catch(() => null) : null]);
+      const data = JSON.parse(lj);
+      lifts = fromJsonFeed(data, feed);
+      try { const d = du ? depthFromJson(du, du === feed.url ? data : JSON.parse(dj)) : null; if (d) lifts.report = d; } catch {}
+    }
     // Vail's pages currently answer server requests with an Akamai error page (and Liftie's API refuses us too),
     // so these will report unavailable until that changes; the page's own summary count is used if it comes back.
     else {

@@ -232,6 +232,12 @@ export default async function handler(req, res) {
       c: ['https://www.aspensnowmass.com/aspensnowmass/snowreport/feed?mountain=Snowmass', 'https://www.aspensnowmass.com/aspensnowmass/snowreport/feed', 'https://www.aspensnowmass.com/aspensnowmass/weather/feed?mountain=Snowmass', 'https://www.aspensnowmass.com/aspensnowmass/conditions/feed?mountain=Snowmass'],
       d: ['https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Weather/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/SnowReport/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Facilities/Areas/SnowReport/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Snow/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Conditions/All?resortName=bs'],
     };
+    if (req.query.probe === 'raw') {
+      const RAW = { jh: 'https://www.jacksonhole.com/api/all.json', red: 'https://api.redresort.com/report/full', sb: 'https://api.snowbird.com/api/v1/dor/drupal/snow-reports', asp: 'https://www.aspensnowmass.com/aspensnowmass/snowreport/feed?mountain=Snowmass' };
+      const t = await (await fetch(RAW[req.query.k], { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } })).text();
+      const at = req.query.find ? Math.max(0, t.indexOf(req.query.find) - 200) : +(req.query.o || 0);
+      res.setHeader('Cache-Control', 'no-store'); return res.status(200).setHeader('content-type', 'text/plain').send(t.slice(at, at + 2500));
+    }
     const urls = SETS[req.query.probe] || String(req.query.probe).split('|').slice(0, 12);
     const out = await Promise.all(urls.map(async (u) => {
       try { if (!hosts.has(new URL(u).host)) return { u, error: 'host not allowed' };

@@ -404,7 +404,7 @@ function dayInsight(r, i) {
   const waits = i === 0 && st?.hasWaits ? (st.lifts || []).map((l) => l.wait).filter(Number.isFinite) : [];
   const crowd = crowdLevel(day.date, { recentSnowIn: (all[j - 1]?.snow || 0) + (all[j - 2]?.snow || 0), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
   const ps = powderScore({ days: all, i: j, history: [], summitDay, baseDay, resortId: r.id, driveMin: driveOf(r), crowd });
-  return ps && { ...ps, crowd, date: day.date, past: i < 0, wx: dayWx(day, summitDay) };
+  return ps && { ...ps, rid: r.id, crowd, date: day.date, past: i < 0, wx: dayWx(day, summitDay) };
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
 function bestDay(r) {
@@ -415,7 +415,9 @@ function bestDay(r) {
 }
 const scoreCls = (s) => (s >= 80 ? 'epic' : s >= 65 ? 'great' : s >= 50 ? 'good' : s >= 35 ? 'fair' : 'meh');
 const localIso = (off) => { const x = new Date(); x.setDate(x.getDate() + off); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
-const dayName = (date) => (date === localIso(0) ? 'Today' : date === localIso(1) ? 'Tmrw' : date === localIso(-1) ? 'Yday' : dow(date));
+/** "Today" means today at the resort: Rusutsu is already on Friday while it's Thursday night in California. */
+const resortIso = (r, k = 0) => (r ? new Date(Date.now() + resortOffsetSec(r) * 1000 + k * 864e5).toISOString().slice(0, 10) : localIso(k));
+const dayName = (date, r) => (date === resortIso(r, 0) ? 'Today' : date === resortIso(r, 1) ? 'Tmrw' : date === resortIso(r, -1) ? 'Yday' : dow(date));
 // Original little bluebird mark, shown when today's ski hours look clear (≤25 % cloud, no snow falling).
 const BLUEBIRD_SVG = '<img class="bbird" src="/media/bluebird.png" alt="" aria-hidden="true">';
 /** Bird only when it's actually bluebird there right now: a clear ski day in the forecast, clear skies in the
@@ -443,9 +445,9 @@ const crowdIcons = (c) => { const n = { Quiet: 1, Moderate: 2, Busy: 3, Chaos: 4
   return `<span class="crowd c-${c.label.toLowerCase()}" title="${c.label} crowds" aria-label="${c.label} crowds">${'<i></i>'.repeat(n)}</span>`; };
 function scoreChip(r) {
   const b = bestDay(r); if (!b) return '';
-  return `<span class="psrow" role="button" tabindex="0" data-pscore="${r.id}" aria-label="Powder Score ${b.score}, ${b.label}, ${dayName(b.date)}. Tap for details">
+  return `<span class="psrow" role="button" tabindex="0" data-pscore="${r.id}" aria-label="Powder Score ${b.score}, ${b.label}, ${dayName(b.date, r)}. Tap for details">
     <span class="pscore ${scoreCls(b.score)}"><b>${b.score}</b></span>
-    <span class="psr-t"><span class="psr-g">${wxIcon(b)}<b>${b.label}</b> ${dayName(b.date) === 'Tmrw' ? 'tmrw' : dayName(b.date) === 'Today' ? 'today' : dayName(b.date)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, { html: crowdIcons(b.crowd) }].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${x.html || esc(x)}</span>`).join('')}</span>
+    <span class="psr-t"><span class="psr-g">${wxIcon(b)}<b>${b.label}</b> ${dayName(b.date, r) === 'Tmrw' ? 'tmrw' : dayName(b.date, r) === 'Today' ? 'today' : dayName(b.date, r)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, { html: crowdIcons(b.crowd) }].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${x.html || esc(x)}</span>`).join('')}</span>
     <span class="psr-i" aria-hidden="true">ⓘ</span></span>`;
 }
 /** Tap a card's score: what the score means for that day, plus conditions on the mountain right now. */
@@ -460,7 +462,7 @@ function openScoreSheet(r) {
   const row = (k, v) => (v ? `<div class="ss-r"><span>${k}</span><b>${v}</b></div>` : '');
   const m = modal(`<button class="ss-x" aria-label="Close">✕</button>
     <div class="ss-top"><span class="pscore xl ${scoreCls(b.score)}"><b>${b.score}</b></span>
-      <div><div class="small muted">${esc(r.name)} · Powder Score</div><h2>${b.label} · ${dayName(b.date) === 'Tmrw' ? 'Tomorrow' : dayName(b.date)}</h2></div></div>
+      <div><div class="small muted">${esc(r.name)} · Powder Score</div><h2>${b.label} · ${dayName(b.date, r) === 'Tmrw' ? 'Tomorrow' : dayName(b.date, r)}</h2></div></div>
     <p class="ss-mean">${meaning} It's the best of the next 3 days, scored 0–100 from fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}.</p>
     ${whyHtml(b)}
     <h3 class="dsub2" style="text-align:left">On the mountain now</h3>
@@ -485,25 +487,26 @@ function plannerSection(r) {
   const d = state.data?.[r.id]; if (!d?.[getLevel()]?.days?.length) return '';
   const n = Math.min(5, d[getLevel()].days.length), ins = Array.from({ length: n + 3 }, (_, k) => [k - 3, dayInsight(r, k - 3)]).filter(([, x]) => x);
   if (!ins.length) return '';
-  const best = ins.filter(([, x]) => !x.past).reduce((a, b) => (b[1].score > a.score ? b[1] : a), { score: -1 });
+  const late = resortHour(r) >= 14 || statusInfo(r).cls === 'closed'; // the card skips today then
+  const best = ins.filter(([k, x]) => !x.past && !(k === 0 && late)).reduce((a, b) => (b[1].score > a.score ? b[1] : a), { score: -1 });
   return `<section class="dsec" id="sec-plan"><h2>When to go</h2>
     <div class="card pad">
-      <div class="ps-row" id="ps-row">${ins.map(([k, x]) => `${k === 0 ? '<span class="ps-sep" aria-hidden="true"></span>' : ''}<button class="ps-day ${x === best ? 'best' : ''}${x.past ? ' past' : ''}" data-psi="${k}">
-        <span class="ps-dn">${dayName(x.date)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
+      <div class="ps-row" id="ps-row">${ins.map(([k, x]) => `${k === 0 ? '<span class="ps-sep" aria-hidden="true"></span>' : ''}<button class="ps-day ${x === best ? 'best' : ''}${x.past || (k === 0 && late) ? ' past' : ''}" data-psi="${k}">
+        <span class="ps-dn">${dayName(x.date, r)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
         <span class="ps-q">${wxIcon(x)}${esc(x.quality?.label || '')}</span><span class="ps-c">${crowdIcons(x.crowd)}</span></button>`).join('')}</div>
       <div class="ps-why" id="ps-why"></div>
-      <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days (scored from what the models had). Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
+      <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days.${late ? ' Today is dimmed: it\'s after 2 pm at the resort (or lifts are closed), so the home card shows the best of the next 3 days instead.' : ''} Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
     </div>
     <h3 class="dsub2">Storm timeline · next 72 h</h3><div class="card pad" id="storm-${r.id}">${stormHtml(r)}</div>
     <h3 class="dsub2">Wind holds</h3><div class="card pad">${windHtml(r)}</div>
   </section>`;
 }
 function whyHtml(x) {
-  return `<div class="ps-why-in"><b>${dayName(x.date)} · ${x.score} ${x.label}</b>${x.parts.map(([k, v, t]) => `<div class="ps-part"><span>${esc(k)}</span><span class="small muted">${esc(t)}</span><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${v}</b></div>`).join('')}<div class="ps-part ps-total"><span>Powder Score</span><span></span><b>= ${x.score}</b></div>
+  return `<div class="ps-why-in"><b>${dayName(x.date, byId(x.rid))} · ${x.score} ${x.label}</b>${x.parts.map(([k, v, t]) => `<div class="ps-part"><span>${esc(k)}</span><span class="small muted">${esc(t)}</span><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${v}</b></div>`).join('')}<div class="ps-part ps-total"><span>Powder Score</span><span></span><b>= ${x.score}</b></div>
     ${x.quality ? `<p class="small muted" style="margin:6px 0 0">${esc(x.quality.label)}: ${esc(x.quality.detail)}.</p>` : ''}</div>`;
 }
 const hr12 = (t) => { const h = +t.slice(11, 13); return `${((h + 11) % 12) + 1}${h < 12 ? 'a' : 'p'}`; };
-const whenTxt = (t) => `${dayName(t.slice(0, 10))} ${hr12(t)}`;
+const whenTxt = (t, r) => `${dayName(t.slice(0, 10), r)} ${hr12(t)}`;
 function stormHtml(r) {
   const hours = state.data?.[r.id]?.base?.hours || state.data?.[r.id]?.[getLevel()]?.hours;
   const tl = stormTimeline(hours, r.id);
@@ -511,17 +514,17 @@ function stormHtml(r) {
   const W = 330, Hh = 70, bw = W / hours.length, maxR = Math.max(.6, ...hours.map((h) => h[1] || 0));
   const bars = hours.map((h, k) => { const v = h[1] || 0, rainy = (h[5] || 0) > .3 && (h[6] || 0) > .01, hgt = Math.max(v > 0 || rainy ? 2 : 0, (rainy && !v ? .15 : v / maxR) * (Hh - 14));
     return hgt ? `<rect x="${(k * bw).toFixed(1)}" y="${(Hh - hgt).toFixed(1)}" width="${Math.max(1, bw - .6).toFixed(1)}" height="${hgt.toFixed(1)}" rx="1" fill="${rainy ? 'var(--mixed)' : 'var(--snow)'}"/>` : ''; }).join('');
-  const ticks = hours.map((h, k) => (+h[0].slice(11, 13) === 0 ? `<line x1="${k * bw}" x2="${k * bw}" y1="0" y2="${Hh}" stroke="rgba(127,127,127,.35)" stroke-dasharray="2 3"/><text x="${k * bw + 3}" y="10" font-size="9" fill="currentColor" opacity=".6">${dayName(h[0].slice(0, 10))}</text>` : '')).join('');
+  const ticks = hours.map((h, k) => (+h[0].slice(11, 13) === 0 ? `<line x1="${k * bw}" x2="${k * bw}" y1="0" y2="${Hh}" stroke="rgba(127,127,127,.35)" stroke-dasharray="2 3"/><text x="${k * bw + 3}" y="10" font-size="9" fill="currentColor" opacity=".6">${dayName(h[0].slice(0, 10), r)}</text>` : '')).join('');
   const svg = `<svg class="storm-svg" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">${ticks}${bars}</svg>`;
   if (tl.none) return `${svg}<p class="small muted" style="margin:6px 0 0">No snow in the next 72 hours.</p>`;
-  const sl = Number.isFinite(tl.rainLine) ? ` · snow level as low as ${Math.round(tl.rainLine / 100) * 100}′` : '';
-  return `${svg}<div class="storm-sum"><span><i>Starts</i><b>${whenTxt(tl.start)}</b></span><span><i>Heaviest</i><b>${whenTxt(tl.peak.t)}</b><small>${tl.peak.rate.toFixed(1)}″/hr</small></span><span><i>Ends</i><b>${whenTxt(tl.end)}</b></span><span><i>Total</i><b>${tl.total.toFixed(1)}″</b></span></div>
-    <p class="small" style="margin:8px 0 0">${tl.pass ? `🚗 ${esc(tl.pass[0])}: ${tl.closure ? `<b class="warn-t">closures possible from ${whenTxt(tl.closure)}</b>` : tl.chains ? `<b class="warn-t">chain controls likely from ${whenTxt(tl.chains)}</b>` : 'roads look fine'}` : ''}<span class="muted">${sl}</span></p>`;
+  const sl = Number.isFinite(tl.rainLine) ? `${tl.pass ? ' · ' : ''}${tl.rainLine < 500 ? 'snow down to sea level' : `snow level as low as ${(Math.round(tl.rainLine / 100) * 100).toLocaleString()}′`}` : '';
+  return `${svg}<div class="storm-sum"><span><i>Starts</i><b>${whenTxt(tl.start, r)}</b></span><span><i>Heaviest</i><b>${whenTxt(tl.peak.t, r)}</b><small>${tl.peak.rate.toFixed(1)}″/hr</small></span><span><i>Ends</i><b>${whenTxt(tl.end, r)}</b></span><span><i>Total</i><b>${tl.total.toFixed(1)}″</b></span></div>
+    <p class="small" style="margin:8px 0 0">${tl.pass ? `🚗 ${esc(tl.pass[0])}: ${tl.closure ? `<b class="warn-t">closures possible from ${whenTxt(tl.closure, r)}</b>` : tl.chains ? `<b class="warn-t">chain controls likely from ${whenTxt(tl.chains, r)}</b>` : 'roads look fine'}` : ''}<span class="muted">${sl}</span></p>`;
 }
 function windHtml(r) {
   const d = state.data?.[r.id]; const out = [];
   for (let i = 0; i < 3; i++) { const sd = d?.summit?.days?.[i]; if (!sd) continue; const w = windHolds(r.id, sd);
-    out.push(`<div class="wh-day"><b>${dayName(sd.date)}</b><span class="small muted">gusts ~${w.gust ?? '–'} mph up top</span>${w.lifts.length ? w.lifts.map((l) => `<span class="wh-lift ${l.odds}">${esc(l.name)} · ${l.odds}</span>`).join('') : '<span class="wh-lift ok">No holds expected</span>'}</div>`); }
+    out.push(`<div class="wh-day"><b>${dayName(sd.date, r)}</b><span class="small muted">gusts ~${w.gust ?? '–'} mph up top</span>${w.lifts.length ? w.lifts.map((l) => `<span class="wh-lift ${l.odds}">${esc(l.name)} · ${l.odds}</span>`).join('') : '<span class="wh-lift ok">No holds expected</span>'}</div>`); }
   return out.join('') + '<p class="small muted" style="margin:6px 0 0">Based on summit gusts 9a–3p and each lift\'s typical wind limit.</p>';
 }
 // Snow worth driving for: fresh snow counts most, base depth a little, divided by hours behind the wheel (min 1 h).
@@ -1000,10 +1003,12 @@ function precipFx(wx) {
 // Current sky per resort+elevation from one cheap batched "current conditions" call (independent of the big
 // forecast download, so it's never stuck on an old cached forecast). Weather codes 45/48 are reported fog.
 /** Hour of day at the resort (not on your phone): Stowe is 3 h ahead of California. */
-function resortMinutes(r) {
+function resortOffsetSec(r) {
   const off = r ? [...skyCache.entries()].find(([k]) => k.startsWith(`${r.id}:`))?.[1]?.off : null;
-  const secs = Number.isFinite(off) ? off : r && Number.isFinite(r.lon) ? Math.round(r.lon / 15) * 3600 : -new Date().getTimezoneOffset() * 60;
-  const t = new Date(Date.now() + secs * 1000); return t.getUTCHours() * 60 + t.getUTCMinutes();
+  return Number.isFinite(off) ? off : r && Number.isFinite(r.lon) ? Math.round(r.lon / 15) * 3600 : -new Date().getTimezoneOffset() * 60;
+}
+function resortMinutes(r) {
+  const t = new Date(Date.now() + resortOffsetSec(r) * 1000); return t.getUTCHours() * 60 + t.getUTCMinutes();
 }
 const resortHour = (r) => Math.floor(resortMinutes(r) / 60);
 function ensureSky(list) {

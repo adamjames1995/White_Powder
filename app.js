@@ -414,11 +414,14 @@ function coverageOf(r) {
   const st = statusCache.get(r.id)?.data, si = statusInfo(r), lvl = getLevel();
   if (st?.found && !st.countOnly && st.total > 0 && si.cls === 'open' && !si.idle && st.open > 0)
     return { liftPct: (100 * st.open) / st.total, detail: `${st.open}/${st.total} lifts open now` };
+  // Depth, best source first: the model's depth at the selected elevation (Mid/Summit), then the same base
+  // depth the card shows (measured station, else model at the base), so the two can never disagree.
+  const lv = skyCache.get(`${r.id}:${lvl}`)?.depthIn;
+  if (lvl !== 'base' && Number.isFinite(lv)) return { depthIn: lv, detail: `~${lv}″ snow depth at ${LEVELS[lvl].toLowerCase()} (estimate)` };
   const o = snotelCache.get(r.id);
-  if (lvl === 'base' && o && !o.error && Number.isFinite(o.depthIn)) return { depthIn: o.depthIn, detail: `${o.depthIn}″ base (measured)` };
-  const m = skyCache.get(`${r.id}:${lvl}`)?.depthIn;
-  if (Number.isFinite(m)) return { depthIn: m, detail: `~${m}″ snow depth at ${LEVELS[lvl].toLowerCase()} (estimate)` };
-  if (lvl === 'base' && Number.isFinite(modelDepth.get(r.id))) return { depthIn: modelDepth.get(r.id), detail: `~${modelDepth.get(r.id)}″ base (estimate)` };
+  if (o && !o.error && Number.isFinite(o.depthIn)) return { depthIn: o.depthIn, detail: `${o.depthIn}″ base (measured at ${r.snotel?.name || 'nearby station'})` };
+  const b = modelDepth.get(r.id) ?? skyCache.get(`${r.id}:base`)?.depthIn;
+  if (Number.isFinite(b)) return { depthIn: b, detail: `~${b}″ base (estimate)` };
   return null;
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
@@ -1033,7 +1036,7 @@ function ensureSky(list) {
   for (const r of list) {
     if (!r || r.placeholder || !Number.isFinite(r.lat)) continue;
     const k = `${r.id}:${lvl}`, c = skyCache.get(k);
-    if ((!c || Date.now() - c.at > 20 * 60e3) && !skyQ.pending.has(k)) skyQ.pending.set(k, { r, lvl });
+    if ((!c || !('depthIn' in c) || Date.now() - c.at > 20 * 60e3) && !skyQ.pending.has(k)) skyQ.pending.set(k, { r, lvl }); // old entries had no depth
   }
   if (skyQ.pending.size && !skyQ.timer) skyQ.timer = setTimeout(flushSky, 150);
 }

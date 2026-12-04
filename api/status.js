@@ -216,6 +216,13 @@ async function relay(req, res) {
 
 export default async function handler(req, res) {
   if (req.query.jobs || req.query.ingest) return relay(req, res);
+  if (req.query.probe === 'mp') { // temporary: find Alterra's snow-report feed
+    const id = String(req.query.mp || '80').replace(/\D/g, '');
+    const paths = [`feed/${id}/snowreport`, `feed/${id}/snow-report`, `feed/${id}/snow`, `feed/${id}/weather`, `feed/${id}`, `feed/${id}/conditions`, `feed/${id}/resort`, `feed/v3.json?resortId[]=${id}`, `feed?resortId=${id}`];
+    const out = [];
+    for (const p of paths) { try { const r = await fetch(`https://mtnpowder.com/${p}`, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } }); const t = await r.text(); out.push({ p, status: r.status, len: t.length, head: t.slice(0, 160), depthKeys: [...new Set((t.match(/"[A-Za-z]*(Depth|Base|Summit|Mid)[A-Za-z]*"\s*:\s*[^,}]{0,20}/g) || []).slice(0, 12))] }); } catch (e) { out.push({ p, error: e.message }); } }
+    res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(out);
+  }
   const [id, feed] = resolveFeed(String(req.query.id || '').replace(/[^a-z0-9-]/gi, ''), parseFloat(req.query.lat), parseFloat(req.query.lon), String(req.query.name || ''));
   if (!feed) { res.setHeader('Cache-Control', 's-maxage=86400'); return res.status(200).json({ found: false }); }
   try {

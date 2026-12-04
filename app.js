@@ -405,8 +405,21 @@ function dayInsight(r, i) {
   const st = statusCache.get(r.id)?.data;
   const waits = i === 0 && st?.hasWaits ? (st.lifts || []).map((l) => l.wait).filter(Number.isFinite) : [];
   const crowd = crowdLevel(day.date, { recentSnowIn: (all[j - 1]?.snow || 0) + (all[j - 2]?.snow || 0), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
-  const ps = powderScore({ days: all, i: j, history: [], summitDay, baseDay, resortId: r.id, crowd });
+  const ps = powderScore({ days: all, i: j, history: [], summitDay, baseDay, resortId: r.id, crowd, coverage: coverageOf(r) });
   return ps && { ...ps, rid: r.id, crowd, date: day.date, past: i < 0, wx: dayWx(day, summitDay) };
+}
+/** Coverage for the Powder Score: share of lifts running (while the resort is operating), else the snow depth
+ *  at the selected elevation — a measured station depth for Base, the model's depth for Mid/Summit. */
+function coverageOf(r) {
+  const st = statusCache.get(r.id)?.data, si = statusInfo(r), lvl = getLevel();
+  if (st?.found && !st.countOnly && st.total > 0 && si.cls === 'open' && !si.idle && st.open > 0)
+    return { liftPct: (100 * st.open) / st.total, detail: `${st.open}/${st.total} lifts open now` };
+  const o = snotelCache.get(r.id);
+  if (lvl === 'base' && o && !o.error && Number.isFinite(o.depthIn)) return { depthIn: o.depthIn, detail: `${o.depthIn}″ base (measured)` };
+  const m = skyCache.get(`${r.id}:${lvl}`)?.depthIn;
+  if (Number.isFinite(m)) return { depthIn: m, detail: `~${m}″ snow depth at ${LEVELS[lvl].toLowerCase()} (estimate)` };
+  if (lvl === 'base' && Number.isFinite(modelDepth.get(r.id))) return { depthIn: modelDepth.get(r.id), detail: `~${modelDepth.get(r.id)}″ base (estimate)` };
+  return null;
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
 function bestDay(r) {
@@ -465,7 +478,7 @@ function openScoreSheet(r) {
   const m = modal(`<button class="ss-x" aria-label="Close">✕</button>
     <div class="ss-top"><span class="pscore xl ${scoreCls(b.score)}"><b>${b.score}</b></span>
       <div><div class="small muted">${esc(r.name)} · Powder Score</div><h2>${b.label} · ${dayName(b.date, r) === 'Tmrw' ? 'Tomorrow' : dayName(b.date, r)}</h2></div></div>
-    <p class="ss-mean">${meaning} It's the best of the next 3 days, scored out of 100: fresh snow (45), snow quality (15), weather (15), wind (10) and crowds (15).</p>
+    <p class="ss-mean">${meaning} It's the best of the next 3 days, scored out of 100: fresh snow (40), snow quality (15), weather (15), coverage (10), wind (10) and crowds (10).</p>
     ${whyHtml(b)}
     <h3 class="dsub2" style="text-align:left">On the mountain now</h3>
     <div class="ss-grid">
@@ -497,7 +510,7 @@ function plannerSection(r) {
         <span class="ps-dn">${dayName(x.date, r)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
         <span class="ps-q">${wxIcon(x)}${esc(x.quality?.label || '')}</span><span class="ps-c">${crowdIcons(x.crowd)}</span></button>`).join('')}</div>
       <div class="ps-why" id="ps-why"></div>
-      <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days.${late ? ' Today is dimmed: it\'s after 2 pm at the resort (or lifts are closed), so the home card shows the best of the next 3 days instead.' : ''} Powder Score is out of 100: fresh snow 45, snow quality 15, weather 15, wind 10, crowds 15. Tap a day for the breakdown.</p>
+      <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days.${late ? ' Today is dimmed: it\'s after 2 pm at the resort (or lifts are closed), so the home card shows the best of the next 3 days instead.' : ''} Powder Score is out of 100: fresh snow 40, snow quality 15, weather 15, coverage 10, wind 10, crowds 10. Tap a day for the breakdown.</p>
     </div>
     <h3 class="dsub2">Storm timeline · next 72 h</h3><div class="card pad" id="storm-${r.id}">${stormHtml(r)}</div>
     <h3 class="dsub2">Wind holds</h3><div class="card pad">${windHtml(r)}</div>
@@ -1029,12 +1042,12 @@ async function flushSky() {
   const items = [...skyQ.pending.entries()].slice(0, 80);
   items.forEach(([k]) => skyQ.pending.delete(k));
   if (skyQ.pending.size) skyQ.timer = setTimeout(flushSky, 300);
-  const q = `latitude=${items.map(([, x]) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map(([, x]) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map(([, x]) => Math.round(levelFt(x.r, x.lvl) / 3.28084)).join(',')}&current=cloud_cover,relative_humidity_2m,weather_code&timezone=auto`;
+  const q = `latitude=${items.map(([, x]) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map(([, x]) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map(([, x]) => Math.round(levelFt(x.r, x.lvl) / 3.28084)).join(',')}&current=cloud_cover,relative_humidity_2m,weather_code,snow_depth&timezone=auto`;
   let arr = null;
   try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; }
   catch { try { const j = await getJSON(`/api/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; } catch {} }
   if (!arr) return;
-  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, off: arr[i].utc_offset_seconds, at: Date.now() }); });
+  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, depthIn: Number.isFinite(c.snow_depth) ? Math.round(c.snow_depth * 39.37) : null, off: arr[i].utc_offset_seconds, at: Date.now() }); });
   try { localStorage.setItem('wp:sky:v1', JSON.stringify(Object.fromEntries(skyCache))); } catch {}
   if (location.hash.length <= 2) rerenderHomeSoon(); else if (location.hash.startsWith('#/resort/')) { const r = byId(location.hash.split('/')[2]); const t = document.querySelector('.dtitle'); if (r && t && !t.querySelector('.sky,.flakes')) { const k = skyNow(state.data?.[r.id]?.[getLevel()], r); if (k) t.insertAdjacentHTML('afterbegin', skyFx(k)); } }
 }
@@ -2650,7 +2663,7 @@ const TOUR = [
   { route: () => '#/', sel: '.homedock .seg-ctl', title: 'Favorites, Epic or Ikon', text: 'Your favorite mountains, or every mountain on the Epic or Ikon Pass. ☆ on a pass mountain adds it to your favorites.', tryit: 'Tap Epic or Ikon, then back to Favs.' },
   { route: () => '#/', sel: '.addbtn', title: 'Add or remove mountains', text: 'Search any resort in the world, add the ones near a ZIP code, or reorder your list.' },
   { route: () => '#/', sel: '.sortpill', title: 'Sort', text: 'Order mountains by Powder Score, closest drive, deepest base, most new snow, or best snow per hour of driving.' },
-  { route: () => '#/', sel: '.card.rc .psrow', title: 'Powder Score', text: 'A 0–100 score for the best of the next 3 days, from fresh snow, snow quality, wind holds, temperature (freezing to the base is best), sky and crowds. The icons show that day\'s weather and how busy it\'ll be: 👤 quiet · 👤👤 moderate · 👤👤👤 busy · 👤👤👤👤 chaos.', tryit: 'Tap the score for the breakdown and what it\'s like on the mountain right now.' },
+  { route: () => '#/', sel: '.card.rc .psrow', title: 'Powder Score', text: 'A score out of 100 for the best of the next 3 days: fresh snow 40, snow quality 15, weather 15 (sun, and freezing to the base), coverage 10 (lifts open or base depth at your elevation), wind 10 and crowds 10. The icons show that day\'s weather and how busy it\'ll be: 👤 quiet · 👤👤 moderate · 👤👤👤 busy · 👤👤👤👤 chaos.', tryit: 'Tap the score for the breakdown and what it\'s like on the mountain right now.' },
   { route: () => '#/', sel: '.card.rc .sub', title: 'Weather right now', text: 'Elevation, state, base depth and the weather at the resort right now: Light, Snow, Heavy, Blizzard or Mix when it\'s snowing, otherwise Cloudy, Fog or Partly — and a bluebird 🐦 on clear, sunny ski days. The card itself shows it too: falling snow, drifting clouds, fog, or sun in the corner.' },
   { route: () => '#/', sel: '.card.rc .mstatus', title: 'Lifts & hours', text: 'Live from the resort\'s own lift feed, using the resort\'s local time: lifts open and today\'s hours, "Closed today" with the last time lifts ran, or how many were running at last report overnight.' },
   { route: () => '#/', sel: '.card.rc .scroller', title: 'Snow, past and future', text: 'White bars are snow, blue is a rain/snow mix. Swipe to see the past 15 days or days 11–15 — every card moves together.', tryit: 'Try it — swipe the bars sideways.' },

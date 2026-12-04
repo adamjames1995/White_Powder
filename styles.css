@@ -1509,3 +1509,5 @@ html[data-theme="light"] .tone b.cold { color: #1d6fb8; } html[data-theme="light
 .card.rc > .sky, .card.rc > .flakes {
   -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 58px, transparent 104px);
           mask-image: linear-gradient(to bottom, #000 0, #000 58px, transparent 104px); }
+/* falling snow runs the full height of the card; only the sky/cloud/fog backdrop fades before the chart */
+.card.rc > .flakes { -webkit-mask-image: none; mask-image: none; }

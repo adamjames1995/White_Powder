@@ -1496,3 +1496,9 @@ html[data-theme="light"] .wxmini.sky-fog, html[data-theme="light"] .wxmini.sky-c
 .sky .fogb { background: rgba(225,232,242,.22); }
 .sky.cloudy .cl, .sky.partly .cl { background: rgba(215,224,236,.22); }
 .modal.ss { z-index: 70; } /* the score sheet can open from inside the tour */
+/* one big temperature on home cards, for the selected elevation */
+.tone { display: flex; flex-direction: column; align-items: flex-end; line-height: 1; margin-top: 6px; }
+.tone b { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.tone i { font-style: normal; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin-top: 3px; }
+.tone b.cold { color: #7cc4ff; } .tone b.frz { color: #b9dcff; } .tone b.cool { color: #e8eef5; } .tone b.warm { color: #ffb36b; }
+html[data-theme="light"] .tone b.cold { color: #1d6fb8; } html[data-theme="light"] .tone b.frz { color: #2b7bc0; } html[data-theme="light"] .tone b.cool { color: #334155; } html[data-theme="light"] .tone b.warm { color: #c2410c; }

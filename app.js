@@ -840,7 +840,7 @@ function renderHome() {
             <div class="mstatus" id="status-${r.id}">${statusLine(r)}</div>
             ${scoreChip(r)}
           </div>
-          <div class="rc-side">${star}${tempTrio(r)}${pow}</div>
+          <div class="rc-side">${star}${tempOne(r)}${pow}</div>
         </div>
         <div class="scroller compact" data-strip="${r.id}"></div>
       </a></div>`;
@@ -952,6 +952,12 @@ function renderHome() {
 /** What's falling right now, and how hard (inches of snow per hour; blizzard = heavy snow + strong gusts). */
 // Current temperature at base / mid / summit (from each elevation's forecast for this hour).
 const LEVEL_ORDER = ['summit', 'mid', 'base']; // top of the mountain first
+/** Home cards: just the selected elevation's temperature, big. (The resort page still shows all three.) */
+function tempOne(r) {
+  const lvl = getLevel(), t = state.data?.[r.id]?.[lvl]?.current?.tempF; if (t == null) return '';
+  const cls = t <= 15 ? 'cold' : t <= 32 ? 'frz' : t <= 40 ? 'cool' : 'warm';
+  return `<div class="tone" title="${LEVELS[lvl]} temperature now"><b class="${cls}">${tRound(t)}°</b><i>${LEVELS[lvl]}</i></div>`;
+}
 function tempTrio(r, { big = false } = {}) {
   const d = state.data?.[r.id]; if (!d) return '';
   const t = LEVEL_ORDER.map((k) => d[k]?.current?.tempF);

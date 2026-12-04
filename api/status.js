@@ -226,7 +226,13 @@ export default async function handler(req, res) {
   if (req.query.jobs || req.query.ingest) return relay(req, res);
   if (req.query.probe) { // temporary: look for snow-depth fields in resort feeds (hosts limited to known feeds)
     const hosts = new Set(Object.values(GEN_FEEDS).map((f) => { try { return new URL(f.url.startsWith('http') ? f.url : `https://${f.url}`).host; } catch { return ''; } }));
-    const urls = String(req.query.probe).split('|').slice(0, 12);
+    const SETS = {
+      a: ['https://www.jacksonhole.com/api/all.json', 'https://api.redresort.com/report/full', 'https://www.boltonvalley.com/wp-admin/admin-ajax.php?action=get_prop_conditions', 'https://vicomap-cdn.resorts-interactive.com/api/details/821'],
+      b: ['https://api.snowbird.com/api/v1/dor/conditions', 'https://api.snowbird.com/api/v1/dor/drupal/snow-reports', 'https://api.coppercolorado.com/api/v1/dor/conditions', 'https://api.snowbird.com/api/v1/dor/snow-report', 'https://api.coppercolorado.com/api/v1/dor/drupal/conditions'],
+      c: ['https://www.aspensnowmass.com/aspensnowmass/snowreport/feed?mountain=Snowmass', 'https://www.aspensnowmass.com/aspensnowmass/snowreport/feed', 'https://www.aspensnowmass.com/aspensnowmass/weather/feed?mountain=Snowmass', 'https://www.aspensnowmass.com/aspensnowmass/conditions/feed?mountain=Snowmass'],
+      d: ['https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Weather/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/SnowReport/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Facilities/Areas/SnowReport/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Snow/All?resortName=bs', 'https://apim-marketing-001.azure-api.net/FeedService/v1/Feed/Conditions/All?resortName=bs'],
+    };
+    const urls = SETS[req.query.probe] || String(req.query.probe).split('|').slice(0, 12);
     const out = await Promise.all(urls.map(async (u) => {
       try { if (!hosts.has(new URL(u).host)) return { u, error: 'host not allowed' };
         const r = await fetch(u, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } }); const t = await r.text();

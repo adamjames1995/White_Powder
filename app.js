@@ -393,7 +393,10 @@ const driveOf = (r) => driveCache.get(r.id)?.min ?? null;
 /** Score for day i (0 = today, negative = past days from history, which are scored the same way). */
 function dayInsight(r, i) {
   const d = state.data?.[r.id], lv = d?.[getLevel()]; if (!lv?.days) return null;
-  const all = (lv.history || []).concat(lv.days), j = (lv.history || []).length + i, day = all[j];
+  // Past days use what the chart shows: the station's reported snowfall when there is one, else the model.
+  const rep = new Map(historyDays(r, lv).filter((h) => h.src === 'rep').map((h) => [h.date, h.snow]));
+  const hist = (lv.history || []).map((h) => (rep.has(h.date) ? { ...h, snow: rep.get(h.date) } : h));
+  const all = hist.concat(lv.days), j = hist.length + i, day = all[j];
   if (!day || j < 0) return null;
   const at = (lvl) => { const x = d[lvl]; return x ? (x.history || []).concat(x.days || []).find((y) => y.date === day.date) : null; };
   const summitDay = at('summit'), baseDay = at('base');
@@ -1516,8 +1519,19 @@ function reportHtml(r, s) {
 }
 
 const obsPending = new Map();
-function loadObs(r) {
-  if (!r.snotel || snotelCache.has(r.id)) return Promise.resolve();
+// Pass mountains and added resorts may have no station yet: find the nearest SNOTEL (≤ 30 km) once and remember it.
+const NEAR_KEY = 'wp:snotelnear:v1';
+let nearMap = {}; try { nearMap = JSON.parse(localStorage.getItem(NEAR_KEY) || '{}'); } catch {}
+async function ensureStation(r) {
+  if (r.snotel || !Number.isFinite(r.lat) || (r.country && r.country !== 'USA')) return;
+  if (r.id in nearMap) { if (nearMap[r.id]) r.snotel = nearMap[r.id]; return; }
+  const st = await nearestSnotel(r.lat, r.lon);
+  nearMap[r.id] = st || null; try { localStorage.setItem(NEAR_KEY, JSON.stringify(nearMap)); } catch {}
+  if (st) r.snotel = st;
+}
+async function loadObs(r) {
+  await ensureStation(r);
+  if (!r.snotel || snotelCache.has(r.id)) return;
   if (!obsPending.has(r.id)) {
     obsPending.set(r.id, getJSON(`/api/snotel?triplet=${encodeURIComponent(r.snotel.triplet)}`)
       .then((j) => snotelCache.set(r.id, j)).catch(() => snotelCache.set(r.id, { error: true })));

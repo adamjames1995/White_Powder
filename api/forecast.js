@@ -1,6 +1,6 @@
 // Forecast relay with a shared CDN cache. The app calls Open-Meteo directly; when that's rate-limited
 // or slow it comes here instead, so a mountain fetched by anyone in the last ~30 min is served instantly.
-const ALLOWED = ['latitude', 'longitude', 'elevation', 'hourly', 'current', 'models', 'past_days', 'forecast_days', 'wind_speed_unit', 'timezone'];
+const ALLOWED = ['latitude', 'longitude', 'elevation', 'hourly', 'current', 'models', 'past_days', 'forecast_days', 'forecast_hours', 'wind_speed_unit', 'timezone'];
 
 // ---- ?verify=1 : how well did forecasts made 1 and 3 days ahead match what a SNOTEL station measured? ----
 async function getText(url, ms = 15000) {

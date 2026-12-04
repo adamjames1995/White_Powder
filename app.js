@@ -377,6 +377,15 @@ const setHome = (h) => { try { localStorage.setItem(HOME_KEY, JSON.stringify(h))
 const driveCache = new Map(); // id -> { min, km, est }
 
 /** The resort's own reported depth at an elevation (Alterra resorts publish base / mid / summit). */
+// Model snow depth: median of ECMWF, GEM and ICON. (The default "best match" uses GFS over North America, whose
+// mountain snowpack is far too thin — e.g. 3″ at Whistler's summit when the other models have 20–48″.)
+const DEPTH_MODELS = ['ecmwf_ifs025', 'gem_seamless', 'icon_seamless'];
+const DEPTH_Q = `&hourly=snow_depth&models=${DEPTH_MODELS.join(',')}&forecast_hours=1`;
+function medianDepthIn(loc) {
+  const v = DEPTH_MODELS.map((m) => loc?.hourly?.[`snow_depth_${m}`]?.[0]).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!v.length) return null; const m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+  return Math.round(m * 39.3701);
+}
 const reportedDepth = (r, lvl) => { const v = statusCache.get(r.id)?.data?.report?.[lvl]; return Number.isFinite(v) ? v : null; };
 /** Reported depth at this elevation, else the nearest elevation the resort does report: [levelUsed, inches]. */
 const reportedNear = (r, lvl) => { const order = { base: ['base', 'mid', 'summit'], mid: ['mid', 'base', 'summit'], summit: ['summit', 'mid', 'base'] }[lvl];
@@ -1037,7 +1046,7 @@ function ensureSky(list) {
   for (const r of list) {
     if (!r || r.placeholder || !Number.isFinite(r.lat)) continue;
     const k = `${r.id}:${lvl}`, c = skyCache.get(k);
-    if ((!c || !('depthIn' in c) || Date.now() - c.at > 20 * 60e3) && !skyQ.pending.has(k)) skyQ.pending.set(k, { r, lvl }); // old entries had no depth
+    if ((!c || !c.d2 || Date.now() - c.at > 20 * 60e3) && !skyQ.pending.has(k)) skyQ.pending.set(k, { r, lvl }); // old entries had no depth
   }
   if (skyQ.pending.size && !skyQ.timer) skyQ.timer = setTimeout(flushSky, 150);
 }
@@ -1046,12 +1055,15 @@ async function flushSky() {
   const items = [...skyQ.pending.entries()].slice(0, 80);
   items.forEach(([k]) => skyQ.pending.delete(k));
   if (skyQ.pending.size) skyQ.timer = setTimeout(flushSky, 300);
-  const q = `latitude=${items.map(([, x]) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map(([, x]) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map(([, x]) => Math.round(levelFt(x.r, x.lvl) / 3.28084)).join(',')}&current=cloud_cover,relative_humidity_2m,weather_code,snow_depth&timezone=auto`;
+  const q = `latitude=${items.map(([, x]) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map(([, x]) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map(([, x]) => Math.round(levelFt(x.r, x.lvl) / 3.28084)).join(',')}&current=cloud_cover,relative_humidity_2m,weather_code&timezone=auto`;
   let arr = null;
   try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; }
   catch { try { const j = await getJSON(`/api/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; } catch {} }
   if (!arr) return;
-  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, depthIn: Number.isFinite(c.snow_depth) ? Math.round(c.snow_depth * 39.37) : null, off: arr[i].utc_offset_seconds, at: Date.now() }); });
+  let deps = null; const dq = q.replace(/&current=[^&]*/, '') + DEPTH_Q;
+  try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${dq}`); deps = Array.isArray(j) ? j : [j]; }
+  catch { try { const j = await getJSON(`/api/forecast?${dq}`); deps = Array.isArray(j) ? j : [j]; } catch {} }
+  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) c.snow_depth = null; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, depthIn: deps ? medianDepthIn(deps[i]) : null, off: arr[i].utc_offset_seconds, d2: 1, at: Date.now() }); });
   try { localStorage.setItem('wp:sky:v1', JSON.stringify(Object.fromEntries(skyCache))); } catch {}
   if (location.hash.length <= 2) rerenderHomeSoon(); else if (location.hash.startsWith('#/resort/')) { const r = byId(location.hash.split('/')[2]); const t = document.querySelector('.dtitle'); if (r && t && !t.querySelector('.sky,.flakes')) { const k = skyNow(state.data?.[r.id]?.[getLevel()], r); if (k) t.insertAdjacentHTML('afterbegin', skyFx(k)); } }
 }
@@ -1233,7 +1245,7 @@ const hasStationDepth = (r) => { const o = snotelCache.get(r.id); return !!(o &&
 const depthQ = { pending: new Map(), timer: 0 };
 function loadModelDepth(r) {
   if (modelDepth.has(r.id)) return Promise.resolve();
-  const key = `wp:depth:v1:${r.lat.toFixed(3)},${r.lon.toFixed(3)},${r.baseFt}`;
+  const key = `wp:depth:v2:${r.lat.toFixed(3)},${r.lon.toFixed(3)},${r.baseFt}`;
   try {
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
     if (saved && Date.now() - saved.at < 3 * 3600e3) { modelDepth.set(r.id, saved.in); return Promise.resolve(); }
@@ -1248,13 +1260,12 @@ async function flushDepth() {
   const items = [...depthQ.pending.values()].slice(0, 50);
   items.forEach((it) => depthQ.pending.delete(it.r.id));
   if (depthQ.pending.size) depthQ.timer = setTimeout(flushDepth, 250);
-  const q = `latitude=${items.map((x) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map((x) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map((x) => Math.round(x.r.baseFt / 3.28084)).join(',')}&current=snow_depth&timezone=auto`;
+  const q = `latitude=${items.map((x) => x.r.lat.toFixed(3)).join(',')}&longitude=${items.map((x) => x.r.lon.toFixed(3)).join(',')}&elevation=${items.map((x) => Math.round(x.r.baseFt / 3.28084)).join(',')}${DEPTH_Q}&timezone=auto`;
   let arr = null;
   try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; }
   catch { try { const j = await getJSON(`/api/forecast?${q}`); arr = Array.isArray(j) ? j : [j]; } catch {} }
   items.forEach((it, i) => {
-    const m = arr?.[i]?.current?.snow_depth; // meters
-    const inches = Number.isFinite(m) ? Math.round(m * 39.3701) : null;
+    const inches = arr ? medianDepthIn(arr[i]) : null;
     modelDepth.set(it.r.id, inches);
     if (arr) try { localStorage.setItem(it.key, JSON.stringify({ at: Date.now(), in: inches })); } catch {}
     it.done();
@@ -1326,7 +1337,7 @@ function last24Box(r, s, compact) {
   </div>`;
 }
 
-const DIMS = { normal: { col: 34, barH: 64 }, compact: { col: 25, barH: 36 } };
+const DIMS = { normal: { col: 34, barH: 64 }, compact: { col: 25, barH: 26 } }; // compact barH must stay ≤ the .bars box (28px) so tall bars never reach the labels above
 function stripCols(days, scaleMax, labels, hist, dims = DIMS.normal) {
   return days.map((d) => {
     const h = d.snow >= 0.1 ? Math.max(3, Math.round((d.snow / scaleMax) * dims.barH)) : 0;

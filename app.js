@@ -396,14 +396,16 @@ function dayInsight(r, i) {
   // Past days use what the chart shows: the station's reported snowfall when there is one, else the model.
   const rep = new Map(historyDays(r, lv).filter((h) => h.src === 'rep').map((h) => [h.date, h.snow]));
   const hist = (lv.history || []).map((h) => (rep.has(h.date) ? { ...h, snow: rep.get(h.date) } : h));
-  const all = hist.concat(lv.days), j = hist.length + i, day = all[j];
+  const obs = snotelCache.get(r.id), rep24 = obs && !obs.error && Number.isFinite(obs.new24In) ? obs.new24In : null;
+  const fut = lv.days.map((d, k) => (k === 0 && rep24 != null && rep24 > (d.snow || 0) ? { ...d, snow: rep24 } : d)); // today: at least what the station already measured
+  const all = hist.concat(fut), j = hist.length + i, day = all[j];
   if (!day || j < 0) return null;
   const at = (lvl) => { const x = d[lvl]; return x ? (x.history || []).concat(x.days || []).find((y) => y.date === day.date) : null; };
   const summitDay = at('summit'), baseDay = at('base');
   const st = statusCache.get(r.id)?.data;
   const waits = i === 0 && st?.hasWaits ? (st.lifts || []).map((l) => l.wait).filter(Number.isFinite) : [];
   const crowd = crowdLevel(day.date, { recentSnowIn: (all[j - 1]?.snow || 0) + (all[j - 2]?.snow || 0), badWeather: (summitDay?.dayGustMph || 0) > 55 || day.mixed, liveWaitMin: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : null });
-  const ps = powderScore({ days: all, i: j, history: [], summitDay, baseDay, resortId: r.id, driveMin: driveOf(r), crowd });
+  const ps = powderScore({ days: all, i: j, history: [], summitDay, baseDay, resortId: r.id, crowd });
   return ps && { ...ps, rid: r.id, crowd, date: day.date, past: i < 0, wx: dayWx(day, summitDay) };
 }
 /** Best of the next 3 skiable days (today only counts until 2 pm). */
@@ -463,7 +465,7 @@ function openScoreSheet(r) {
   const m = modal(`<button class="ss-x" aria-label="Close">✕</button>
     <div class="ss-top"><span class="pscore xl ${scoreCls(b.score)}"><b>${b.score}</b></span>
       <div><div class="small muted">${esc(r.name)} · Powder Score</div><h2>${b.label} · ${dayName(b.date, r) === 'Tmrw' ? 'Tomorrow' : dayName(b.date, r)}</h2></div></div>
-    <p class="ss-mean">${meaning} It's the best of the next 3 days, scored 0–100 from fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}.</p>
+    <p class="ss-mean">${meaning} It's the best of the next 3 days, scored out of 100: fresh snow (45), snow quality (15), weather (15), wind (10) and crowds (15).</p>
     ${whyHtml(b)}
     <h3 class="dsub2" style="text-align:left">On the mountain now</h3>
     <div class="ss-grid">
@@ -495,15 +497,17 @@ function plannerSection(r) {
         <span class="ps-dn">${dayName(x.date, r)}</span><span class="pscore lg ${scoreCls(x.score)}"><b>${x.score}</b></span>
         <span class="ps-q">${wxIcon(x)}${esc(x.quality?.label || '')}</span><span class="ps-c">${crowdIcons(x.crowd)}</span></button>`).join('')}</div>
       <div class="ps-why" id="ps-why"></div>
-      <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days.${late ? ' Today is dimmed: it\'s after 2 pm at the resort (or lifts are closed), so the home card shows the best of the next 3 days instead.' : ''} Powder Score blends fresh snow, snow quality, wind, temperature, sky, crowds${driveOf(r) != null ? ' and your drive' : ''}. Tap a day for the breakdown.</p>
+      <p class="small muted" style="margin:8px 0 0">Scroll left for the last 3 days.${late ? ' Today is dimmed: it\'s after 2 pm at the resort (or lifts are closed), so the home card shows the best of the next 3 days instead.' : ''} Powder Score is out of 100: fresh snow 45, snow quality 15, weather 15, wind 10, crowds 15. Tap a day for the breakdown.</p>
     </div>
     <h3 class="dsub2">Storm timeline · next 72 h</h3><div class="card pad" id="storm-${r.id}">${stormHtml(r)}</div>
     <h3 class="dsub2">Wind holds</h3><div class="card pad">${windHtml(r)}</div>
   </section>`;
 }
 function whyHtml(x) {
-  return `<div class="ps-why-in"><b>${dayName(x.date, byId(x.rid))} · ${x.score} ${x.label}</b>${x.parts.map(([k, v, t]) => `<div class="ps-part"><span>${esc(k)}</span><span class="small muted">${esc(t)}</span><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${v}</b></div>`).join('')}<div class="ps-part ps-total"><span>Powder Score</span><span></span><b>= ${x.score}</b></div>
-    ${x.quality ? `<p class="small muted" style="margin:6px 0 0">${esc(x.quality.label)}: ${esc(x.quality.detail)}.</p>` : ''}</div>`;
+  const rows = x.parts.map(([k, v, max, t]) => `<div class="ps-row2"><div class="ps-rh"><span>${esc(k)}</span><b>${v}<i>/${max}</i></b></div>
+    <div class="ps-bar"><i style="width:${Math.round((v / max) * 100)}%"></i></div><div class="small muted">${esc(t)}</div></div>`).join('');
+  return `<div class="ps-why-in"><div class="ps-rh ps-head"><span>${dayName(x.date, byId(x.rid))} · ${x.label}</span><b>${x.score}<i>/100</i></b></div>${rows}
+    ${x.quality ? `<p class="small muted" style="margin:8px 0 0">${esc(x.quality.label)}: ${esc(x.quality.detail)}.</p>` : ''}</div>`;
 }
 const hr12 = (t) => { const h = +t.slice(11, 13); return `${((h + 11) % 12) + 1}${h < 12 ? 'a' : 'p'}`; };
 const whenTxt = (t, r) => `${dayName(t.slice(0, 10), r)} ${hr12(t)}`;

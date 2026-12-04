@@ -1515,3 +1515,11 @@ html[data-theme="light"] .tone b.cold { color: #1d6fb8; } html[data-theme="light
 .ps-part > span:first-child { white-space: nowrap; }
 .ps-part > span.small { text-align: right; line-height: 1.25; }
 .ps-part.ps-total { border-top: 1px solid rgba(127,127,127,.25); margin-top: 4px; padding-top: 6px; font-weight: 700; }
+/* Powder Score breakdown: five parts, each "points / max" with a bar; they add up to the score */
+.ps-why-in .ps-rh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
+.ps-why-in .ps-rh b { font-size: 15px; font-weight: 800; } .ps-why-in .ps-rh b i { font-style: normal; font-weight: 600; font-size: 11px; color: var(--text-muted); margin-left: 1px; }
+.ps-why-in .ps-head { font-size: 15px; font-weight: 700; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid rgba(127,127,127,.2); }
+.ps-why-in .ps-head b { font-size: 18px; }
+.ps-row2 { padding: 7px 0 2px; }
+.ps-bar { height: 5px; border-radius: 3px; background: rgba(127,127,127,.2); margin: 4px 0 3px; overflow: hidden; }
+.ps-bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #60a5fa, #a78bfa); }

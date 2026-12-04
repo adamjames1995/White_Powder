@@ -32,13 +32,12 @@ test('bluebird day after a storm, cold to the base, beats the same snow under ov
   const mk = (cloud) => [{ snow: 10, liquidIn: .7, hiF: 24, loF: 14 }, { snow: 0, liquidIn: 0, hiF: 26, loF: 12, dayCloud: cloud, daySnowIn: 0 }];
   const sun = powderScore({ days: mk(10), i: 1, summitDay: { dayGustMph: 12 }, baseDay: { hiF: 30 }, resortId: 'palisades' });
   const grey = powderScore({ days: mk(95), i: 1, summitDay: { dayGustMph: 12 }, baseDay: { hiF: 30 }, resortId: 'palisades' });
-  assert.ok(sun.parts.some((p) => p[0] === 'Bluebird powder day'));
-  assert.ok(sun.score - grey.score >= 15, `${sun.score} vs ${grey.score}`);
+  assert.ok(sun.score - grey.score >= 6, `${sun.score} vs ${grey.score}`);
 });
 test('base above freezing costs a little; freezing to the base helps', () => {
   const days = [{ snow: 0 }, { snow: 0, liquidIn: 0, hiF: 28, loF: 15 }];
-  const t = (baseHi) => powderScore({ days, i: 1, summitDay: { dayGustMph: 25 }, baseDay: { hiF: baseHi }, resortId: 'kirkwood' }).parts.find((p) => p[0] === 'Temperature')[1];
-  assert.equal(t(30), 5); assert.equal(t(34), 2); assert.ok(t(42) < 0);
+  const t = (baseHi) => powderScore({ days, i: 1, summitDay: { dayGustMph: 25 }, baseDay: { hiF: baseHi }, resortId: 'kirkwood' }).parts.find((p) => p[0] === 'Weather')[1];
+  assert.ok(t(30) > t(34) && t(34) > t(42), `${t(30)} ${t(34)} ${t(42)}`);
 });
 test('day after a 10-inch storm that started as rain is powder, not ice, and scores well', () => {
   const days = [{ snow: 1, rainIn: .3, liquidIn: .5, hiF: 34, loF: 28 }, { snow: 10, rainIn: .15, liquidIn: .9, hiF: 27, loF: 18 }, { snow: 0, liquidIn: 0, hiF: 26, loF: 14, dayCloud: 10, daySnowIn: 0 }];
@@ -46,4 +45,12 @@ test('day after a 10-inch storm that started as rain is powder, not ice, and sco
   assert.equal(q.key, 'powder');
   const p = powderScore({ days, i: 2, summitDay: { dayGustMph: 15 }, baseDay: { hiF: 30 }, resortId: 'palisades' });
   assert.ok(p.score >= 70, `score ${p.score}`);
+});
+
+test('parts always add up to the score and each stays within its max', () => {
+  const days = [{ snow: 3, liquidIn: .3, hiF: 30, loF: 20 }, { snow: 12, liquidIn: .7, hiF: 25, loF: 12, dayCloud: 5, daySnowIn: 0 }];
+  const p = powderScore({ days, i: 1, summitDay: { dayGustMph: 10 }, baseDay: { hiF: 28 }, resortId: 'palisades', crowd: { label: 'Busy' } });
+  assert.equal(p.parts.reduce((a, x) => a + x[1], 0), p.score);
+  assert.equal(p.parts.reduce((a, x) => a + x[2], 0), 100);
+  for (const x of p.parts) assert.ok(x[1] >= 0 && x[1] <= x[2]);
 });

@@ -40,3 +40,10 @@ test('base above freezing costs a little; freezing to the base helps', () => {
   const t = (baseHi) => powderScore({ days, i: 1, summitDay: { dayGustMph: 25 }, baseDay: { hiF: baseHi }, resortId: 'kirkwood' }).parts.find((p) => p[0] === 'Temperature')[1];
   assert.equal(t(30), 5); assert.equal(t(34), 2); assert.ok(t(42) < 0);
 });
+test('day after a 10-inch storm that started as rain is powder, not ice, and scores well', () => {
+  const days = [{ snow: 1, rainIn: .3, liquidIn: .5, hiF: 34, loF: 28 }, { snow: 10, rainIn: .15, liquidIn: .9, hiF: 27, loF: 18 }, { snow: 0, liquidIn: 0, hiF: 26, loF: 14, dayCloud: 10, daySnowIn: 0 }];
+  const q = snowQuality(days[2], days.slice(0, 2));
+  assert.equal(q.key, 'powder');
+  const p = powderScore({ days, i: 2, summitDay: { dayGustMph: 15 }, baseDay: { hiF: 30 }, resortId: 'palisades' });
+  assert.ok(p.score >= 70, `score ${p.score}`);
+});

@@ -496,7 +496,7 @@ function plannerSection(r) {
   </section>`;
 }
 function whyHtml(x) {
-  return `<div class="ps-why-in"><b>${dayName(x.date)} · ${x.score} ${x.label}</b>${x.parts.map(([k, v, t]) => `<div class="ps-part"><span>${esc(k)}</span><span class="small muted">${esc(t)}</span><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${v}</b></div>`).join('')}
+  return `<div class="ps-why-in"><b>${dayName(x.date)} · ${x.score} ${x.label}</b>${x.parts.map(([k, v, t]) => `<div class="ps-part"><span>${esc(k)}</span><span class="small muted">${esc(t)}</span><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${v > 0 ? '+' : ''}${v}</b></div>`).join('')}<div class="ps-part ps-total"><span>Powder Score</span><span></span><b>= ${x.score}</b></div>
     ${x.quality ? `<p class="small muted" style="margin:6px 0 0">${esc(x.quality.label)}: ${esc(x.quality.detail)}.</p>` : ''}</div>`;
 }
 const hr12 = (t) => { const h = +t.slice(11, 13); return `${((h + 11) % 12) + 1}${h < 12 ? 'a' : 'p'}`; };

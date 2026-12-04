@@ -1511,3 +1511,7 @@ html[data-theme="light"] .tone b.cold { color: #1d6fb8; } html[data-theme="light
           mask-image: linear-gradient(to bottom, #000 0, #000 58px, transparent 104px); }
 /* falling snow runs the full height of the card; only the sky/cloud/fog backdrop fades before the chart */
 .card.rc > .flakes { -webkit-mask-image: none; mask-image: none; }
+.ps-part { grid-template-columns: auto 1fr auto; }
+.ps-part > span:first-child { white-space: nowrap; }
+.ps-part > span.small { text-align: right; line-height: 1.25; }
+.ps-part.ps-total { border-top: 1px solid rgba(127,127,127,.25); margin-top: 4px; padding-top: 6px; font-weight: 700; }

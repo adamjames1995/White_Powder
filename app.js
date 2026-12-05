@@ -977,7 +977,16 @@ function renderHome() {
     localStorage.setItem(VIEW_KEY, v);
     // Feedback first: highlight the tab and slide the thumb now, then build the list after that frame paints.
     const seg = b.closest('.seg-ctl');
-    seg?.querySelectorAll(':scope > button').forEach((x) => x.classList.toggle('on', x === b));
+    // Swap label and selection together: the selected pass shows its wordmark, the others plain text.
+    seg?.querySelectorAll(':scope > button').forEach((x) => {
+      const on = x === b; x.classList.toggle('on', on);
+      const lbl = x.dataset.view === 'epic' ? (on ? EPIC_WORD : 'Epic') : x.dataset.view === 'ikon' ? (on ? IKON_WORD : 'Ikon') : null;
+      if (lbl == null || x.dataset.lbl === lbl) return;
+      x.dataset.lbl = lbl;
+      x.querySelectorAll(':scope > :not(input.hap)').forEach((c) => c.remove());
+      [...x.childNodes].filter((c) => c.nodeType === 3).forEach((c) => c.remove());
+      x.insertAdjacentHTML('afterbegin', lbl);
+    });
     const th = seg?.querySelector(':scope > .seg-thumb'); if (th) moveThumb(th, b);
     cancelAnimationFrame(viewSwitchRaf);
     viewSwitchRaf = requestAnimationFrame(() => setTimeout(() => { renderHome(); window.scrollTo(0, 0); }, 0));

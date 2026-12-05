@@ -682,13 +682,13 @@ button.cam { border: 0; padding: 0; text-align: left; font: inherit; cursor: poi
 /* Ikon: navy IKON wordmark on yellow, no white */
 .passchip.ikon { padding: 2px 5px; }
 .passchip.ikon .ikonword { height: 10px; width: auto; display: block; }
-.seg-ctl.views .pass-ikon.on .ikonword { height: 13px; width: auto; display: block; }
+.seg-ctl.views .ikonword { height: 13px; width: auto; display: block; }
 
 /* Epic: white epic wordmark on Epic orange */
 .passchip.epic, .seg-ctl.views .pass-epic.on { background: #ff8c00; }
 .passchip.epic { padding: 2px 5px; }
 .passchip.epic .epicword { height: 11px; width: auto; display: block; }
-.seg-ctl.views .pass-epic.on .epicword { height: 15px; width: auto; display: block; }
+.seg-ctl.views .epicword { height: 15px; width: auto; display: block; }
 
 .sorting > .swc:not(.dragging), .sorting > .mrow:not(.dragging) { will-change: transform; }
 
@@ -1221,8 +1221,8 @@ body.has-tabs { padding-bottom: calc(var(--tabh, 70px) + 12px); }
 .hd-row .seg-ctl.views .pass-epic, .hd-row .seg-ctl.views .pass-ikon { min-width: 0; }
 .hd-row .seg-ctl.views .pass-epic.on { background: #ff8c00; }
 .hd-row .seg-ctl.views .pass-ikon.on { background: #ffd200; color: #111; }
-.hd-row .seg-ctl.views .pass-epic.on .epicword { height: 12px; }
-.hd-row .seg-ctl.views .pass-ikon.on .ikonword { height: 11px; }
+.hd-row .seg-ctl.views .epicword { height: 12px; } /* sized even mid-switch, never at the PNG's native size */
+.hd-row .seg-ctl.views .ikonword { height: 11px; }
 .hd-row .addbtn { flex: none; width: 42px; height: auto; min-height: 40px; border-radius: 12px; background: rgba(255,255,255,.07); color: #5b9cff; font-size: 26px; font-weight: 400; padding: 0 0 2px; }
 @media (max-width: 380px) { .tabbar { padding-left: 8px; padding-right: 8px; } .hd-row { gap: 5px; } .hd-row .seg-ctl button, .hd-row .levelbar.mini button { font-size: 12px; padding: 0 2px; } .hd-row .addbtn { width: 38px; } }
 /* home: tighter top so three mountains fit above the panel */

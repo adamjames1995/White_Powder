@@ -1454,25 +1454,27 @@ html[data-theme="light"] .crowd.c-quiet { color: #15803d; } html[data-theme="lig
   animation: wp-rays 80s linear infinite; }
 @keyframes wp-sun { from { transform: scale(1); opacity: .85; } to { transform: scale(1.08); opacity: 1; } }
 @keyframes wp-rays { to { transform: rotate(360deg); } }
-.sky .cl { position: absolute; left: 0; width: 84px; height: 22px; border-radius: 22px; background: rgba(225,232,242,.10); filter: blur(1.5px);
+.sky .cl { --cl: rgba(225,232,242,.10); position: absolute; left: 0; width: 84px; height: 22px; border-radius: 22px; background: var(--cl); filter: blur(1.5px);
   animation: wp-drift linear infinite; }
-.sky .cl::before, .sky .cl::after { content: ''; position: absolute; border-radius: 50%; background: inherit; }
+/* Puffs share the cloud's colour through a variable, not `background: inherit`: explicit inherit from an
+   animated element makes Chrome/Safari restyle every cloud on the main thread every frame (~30 ms/frame). */
+.sky .cl::before, .sky .cl::after { content: ''; position: absolute; border-radius: 50%; background: var(--cl); }
 .sky .cl::before { width: 38px; height: 34px; left: 14px; top: -16px; }
 .sky .cl::after { width: 30px; height: 26px; left: 42px; top: -10px; }
 .sky .c1 { top: 18px; animation-duration: 95s; animation-delay: -20s; }
 .sky .c2 { top: 46px; transform: scale(.8); animation-duration: 120s; animation-delay: -75s; opacity: .8; }
 .sky .c3 { top: 10px; animation-duration: 110s; animation-delay: -55s; opacity: .9; }
 .sky .c4 { top: 70px; animation-duration: 140s; animation-delay: -110s; opacity: .6; }
-.sky.cloudy .cl { background: rgba(200,208,220,.11); }
+.sky.cloudy .cl { --cl: rgba(200,208,220,.11); }
 @keyframes wp-drift { from { transform: translateX(-130px); } to { transform: translateX(420px); } }
 .sky .fogb { position: absolute; left: -40%; width: 180%; height: 46px; border-radius: 50%; background: rgba(215,224,235,.10); filter: blur(10px);
   animation: wp-fog ease-in-out infinite alternate; }
 .sky .f1 { top: 12%; animation-duration: 18s; } .sky .f2 { top: 42%; animation-duration: 24s; animation-delay: -8s; opacity: .8; } .sky .f3 { top: 72%; animation-duration: 21s; animation-delay: -4s; }
 @keyframes wp-fog { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
-html[data-theme="light"] .sky .cl { background: rgba(120,135,155,.12); } html[data-theme="light"] .sky .fogb { background: rgba(140,150,165,.14); }
+html[data-theme="light"] .sky .cl { --cl: rgba(120,135,155,.12); } html[data-theme="light"] .sky .fogb { background: rgba(140,150,165,.14); }
 @media (prefers-reduced-motion: reduce) { .sky * , .sky *::after { animation: none !important; } }
-.sky .cl { background: rgba(230,236,245,.17); filter: blur(2px); }
-.sky.cloudy .cl { background: rgba(205,214,228,.18); }
+.sky .cl { --cl: rgba(230,236,245,.17); filter: blur(2px); }
+.sky.cloudy .cl { --cl: rgba(205,214,228,.18); }
 .sky.cloudy { background: linear-gradient(180deg, rgba(150,162,180,.10), transparent 55%); }
 .sky .fogb { background: rgba(220,228,238,.16); }
 .sky.fog { background: linear-gradient(180deg, rgba(190,200,212,.10), rgba(190,200,212,.06)); }
@@ -1486,7 +1488,7 @@ html[data-theme="light"] .sky .cl { background: rgba(120,135,155,.12); } html[da
 #app > .swc { content-visibility: auto; contain-intrinsic-size: auto 195px; }
 /* stronger, readable cloud + fog backdrops (they disappeared on phones) */
 .sky.cloudy { background: linear-gradient(180deg, rgba(160,172,190,.20), rgba(160,172,190,.06) 60%, transparent); }
-.sky.cloudy .cl, .sky.partly .cl { background: rgba(215,224,236,.30); filter: blur(1.5px); }
+.sky.cloudy .cl, .sky.partly .cl { --cl: rgba(215,224,236,.30); filter: blur(1.5px); }
 .sky .cl { width: 110px; height: 28px; } .sky .cl::before { width: 48px; height: 44px; left: 18px; top: -22px; } .sky .cl::after { width: 40px; height: 34px; left: 56px; top: -14px; }
 .sky.fog { background: linear-gradient(180deg, rgba(200,210,222,.22), rgba(200,210,222,.12)); }
 .sky .fogb { background: rgba(225,232,242,.30); height: 54px; filter: blur(12px); }
@@ -1494,7 +1496,7 @@ html[data-theme="light"] .sky .cl { background: rgba(120,135,155,.12); } html[da
 html[data-theme="light"] .wxmini.sky-fog, html[data-theme="light"] .wxmini.sky-cloudy { color: #556070; } html[data-theme="light"] .wxmini.sky-partly { color: #a16207; }
 .sky.fog { background: linear-gradient(180deg, rgba(200,210,222,.15), rgba(200,210,222,.07)); }
 .sky .fogb { background: rgba(225,232,242,.22); }
-.sky.cloudy .cl, .sky.partly .cl { background: rgba(215,224,236,.22); }
+.sky.cloudy .cl, .sky.partly .cl { --cl: rgba(215,224,236,.22); }
 .modal.ss { z-index: 70; } /* the score sheet can open from inside the tour */
 /* one big temperature on home cards, for the selected elevation */
 .tone { display: flex; flex-direction: column; align-items: flex-end; line-height: 1; margin-top: 6px; }

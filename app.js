@@ -158,9 +158,10 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // HAPTIC_SEL carries an invisible native switch on top. (Drags and pulls can't tick on iPhone — no API.)
 const HAPTIC_SEL = '[data-level], [data-view], [data-star], .tabbar a, .ft-goals [data-g], .av-tabs button, .seg-ctl button, #add-btn, .addbtn';
 function hapticize(root = document) {
-  root.querySelectorAll?.(HAPTIC_SEL).forEach((el) => {
-    if (el.querySelector(':scope > input.hap')) return;
-    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+  const todo = [...(root.querySelectorAll?.(HAPTIC_SEL) || [])].filter((el) => !el.querySelector(':scope > input.hap'));
+  const stat = todo.map((el) => getComputedStyle(el).position === 'static'); // read everything first…
+  todo.forEach((el, i) => { // …then write, so the page restyles once instead of once per button
+    if (stat[i]) el.style.position = 'relative';
     el.insertAdjacentHTML('beforeend', '<input type="checkbox" switch class="hap" tabindex="-1" aria-hidden="true">');
   });
 }
@@ -284,7 +285,7 @@ function render() {
 // One bar scale for every strip on screen AND every elevation: switching Base / Mid / Summit keeps the same
 // yardstick, so bars visibly grow toward the summit instead of each level re-stretching to fill the box.
 function sharedScale() {
-  return Math.max(12, ...shownList().list.concat(location.hash.startsWith('#/resort/') ? [byId(location.hash.split('/')[2])].filter(Boolean) : []).flatMap((r) =>
+  return Math.max(12, ...shownList(false).list.concat(location.hash.startsWith('#/resort/') ? [byId(location.hash.split('/')[2])].filter(Boolean) : []).flatMap((r) =>
     LEVEL_IDS.flatMap((lv) => {
       const s = state.data?.[r.id]?.[lv];
       return s ? [...historyDays(r, s).map((d) => d.snow), ...s.days.slice(0, 15).map((d) => d.snow)] : [];
@@ -302,7 +303,7 @@ function historyDays(r, s) {
   });
 }
 
-function shownList() {
+function shownList(sorted = true) {
   let view = localStorage.getItem(VIEW_KEY) || 'fav';
   if (view !== 'fav' && !PASSES[view]) { view = 'fav'; localStorage.setItem(VIEW_KEY, 'fav'); } // the old "All" tab is gone
   const favs = RESORTS.filter((r) => FAVS.has(r.id));
@@ -311,7 +312,7 @@ function shownList() {
     ensurePass(view);
     list = [...RESORTS.filter((r) => passOf(r) === view), ...EXTRA.filter((r) => r.pass === view)];
   }
-  return { view, list: sortList(list), favCount: favs.length };
+  return { view, list: sorted ? sortList(list) : list, favCount: favs.length };
 }
 
 // ---------- Epic / Ikon views: every mountain on the pass, including ones not on your list ----------
@@ -406,7 +407,16 @@ const driveOf = (r) => driveCache.get(r.id)?.min ?? null;
 
 // ---------- Powder Score, crowds, snow quality, wind holds, storm timeline (lib/insights.js) ----------
 /** Score for day i (0 = today, negative = past days from history, which are scored the same way). */
+// Scores are pure for a given moment's data, and one render asks for the same ones many times (sort, card,
+// shared scale). Memoize within the current task only; any async data arrival starts fresh.
+const insightMemo = new Map(); let insightMemoArmed = false;
 function dayInsight(r, i) {
+  const k = `${r.id}|${getLevel()}|${i}`;
+  if (insightMemo.has(k)) return insightMemo.get(k);
+  if (!insightMemoArmed) { insightMemoArmed = true; setTimeout(() => { insightMemo.clear(); insightMemoArmed = false; }, 0); }
+  const v = dayInsightRaw(r, i); insightMemo.set(k, v); return v;
+}
+function dayInsightRaw(r, i) {
   const d = state.data?.[r.id], lv = d?.[getLevel()]; if (!lv?.days) return null;
   // Past days use what the chart shows: the station's reported snowfall when there is one, else the model.
   const rep = new Map(historyDays(r, lv).filter((h) => h.src === 'rep').map((h) => [h.date, h.snow]));
@@ -476,6 +486,34 @@ function scoreChip(r) {
     <span class="pscore ${scoreCls(b.score)}"><b>${b.score}</b></span>
     <span class="psr-t"><span class="psr-g">${wxIcon(b)}<b>${b.label}</b> ${dayName(b.date, r) === 'Tmrw' ? 'tmrw' : dayName(b.date, r) === 'Today' ? 'today' : dayName(b.date, r)}</span>${[SHORT_Q[b.quality?.key] || b.quality?.label, { html: crowdIcons(b.crowd) }].filter(Boolean).map((x) => `<span class="psr-g psr-s">&nbsp;·&nbsp;${x.html || esc(x)}</span>`).join('')}</span>
     <span class="psr-i" aria-hidden="true">ⓘ</span></span>`;
+}
+// Station reports and lift status arrive one mountain at a time. Patch the cards they touch once per frame,
+// all writes together, so 40 arrivals cost a few frames instead of 40 forced layouts.
+const late = { ids: new Map(), raf: 0 };
+function lateUpdate(id, what) {
+  const w = late.ids.get(id) || new Set(); w.add(what); late.ids.set(id, w);
+  if (!late.raf) late.raf = requestAnimationFrame(flushLate);
+}
+function flushLate() {
+  late.raf = 0;
+  const batch = [...late.ids]; late.ids.clear();
+  if (location.hash.length > 2) return;
+  const obs = new Set(batch.filter(([, w]) => w.has('obs')).map(([id]) => id));
+  if (obs.size) mountStrips(false, obs); // one write pass, then one measure pass, for every strip that changed
+  for (const [id, w] of batch) {
+    const r = byId(id); if (!r) continue;
+    if (w.has('status')) { const el = document.getElementById(`status-${id}`); if (el) el.innerHTML = statusLine(r); }
+    const dp = document.getElementById(`depth-${id}`); if (dp) dp.innerHTML = depthChip(r);
+    refreshScoreChip(r);
+  }
+  if (obs.size) scheduleResort();
+}
+/** Re-score a home card in place once late data (station report, lift status) arrives — keeps the tap handler. */
+function refreshScoreChip(r) {
+  const el = document.querySelector(`.psrow[data-pscore="${r.id}"]`); if (!el) return;
+  const t = document.createElement('template'); t.innerHTML = scoreChip(r).trim();
+  const n = t.content.firstElementChild; if (!n) return;
+  el.innerHTML = n.innerHTML; el.setAttribute('aria-label', n.getAttribute('aria-label'));
 }
 /** Tap a card's score: what the score means for that day, plus conditions on the mountain right now. */
 function openScoreSheet(r) {
@@ -566,8 +604,9 @@ function sortList(list) {
   const k = getSort();
   if (k === 'order') return list;
   const val = { drive: (r) => (driveOf(r) == null ? null : -driveOf(r)), depth: depthOf, recent: recentOf, best: bestScore, score: (r) => bestDay(r)?.score ?? null }[k];
+  const keyOf = new Map(list.map((r) => [r, val(r)])); // once per mountain, not once per comparison
   return [...list].sort((a, b) => {
-    const x = val(a), y = val(b);
+    const x = keyOf.get(a), y = keyOf.get(b);
     if (x == null && y == null) return 0;
     if (x == null) return 1;
     if (y == null) return -1;
@@ -837,6 +876,8 @@ function driveChip(r) {
   return d ? `<span class="drive">🚗 ${d.est ? '~' : ''}${fmtDrive(d.min)}</span> · ` : '';
 }
 
+let viewSwitchRaf = 0;
+const viewStash = new Map(); // homeKey → that view's card elements, kept while another view is showing
 function renderHome() {
   if (sortActive) return; // don't redraw under a card that's being dragged
   if ((location.hash || '#/').split('/')[1]) { dropDock(); return; } // background updates must not paint home over another page
@@ -917,8 +958,14 @@ function renderHome() {
   const homeKey = `${view}|${sortKey}`; // elevation changes patch in place so the bars can animate
   if (app.dataset.home === homeKey && app.querySelector('.support')) morphHome(html); // background update: patch only what changed
   else {
-    app.innerHTML = html; app.dataset.home = homeKey;
-    [...app.children].forEach((el) => { el.dataset.sig = el.outerHTML; });
+    // Switching Favs / Epic / Ikon (or sort): park the outgoing view's cards, and reuse this view's parked cards
+    // if we have them. morphHome then patches only what changed, so strips, logos and handlers stay as they are.
+    if (app.dataset.home && app.querySelector('.support')) { viewStash.delete(app.dataset.home); viewStash.set(app.dataset.home, [...app.children]); }
+    while (viewStash.size > 4) viewStash.delete(viewStash.keys().next().value);
+    const parked = viewStash.get(homeKey); viewStash.delete(homeKey);
+    app.dataset.home = homeKey;
+    if (parked) { app.replaceChildren(...parked); morphHome(html); }
+    else { app.innerHTML = html; [...app.children].forEach((el) => { el.dataset.sig = el.outerHTML; }); }
   }
   const bind = (sel, ev, fn) => [...app.querySelectorAll(sel), ...dock.querySelectorAll(sel)].forEach((el) => { if (el.dataset.b) return; el.dataset.b = '1'; el.addEventListener(ev, fn); });
   bind('#replay-tut', 'click', (e) => { e.preventDefault(); showTutorial(); });
@@ -926,8 +973,14 @@ function renderHome() {
   bind('#hol-x', 'click', (e) => { e.stopPropagation(); try { localStorage.setItem(holKey(), '1'); } catch {} e.currentTarget.closest('.hol-banner')?.remove(); });
 
   bind('[data-view]', 'click', (e) => {
-    const v = e.currentTarget.dataset.view; if (v === (localStorage.getItem(VIEW_KEY) || 'fav')) return;
-    localStorage.setItem(VIEW_KEY, v); renderHome(); window.scrollTo(0, 0);
+    const b = e.currentTarget, v = b.dataset.view; if (v === (localStorage.getItem(VIEW_KEY) || 'fav')) return;
+    localStorage.setItem(VIEW_KEY, v);
+    // Feedback first: highlight the tab and slide the thumb now, then build the list after that frame paints.
+    const seg = b.closest('.seg-ctl');
+    seg?.querySelectorAll(':scope > button').forEach((x) => x.classList.toggle('on', x === b));
+    const th = seg?.querySelector(':scope > .seg-thumb'); if (th) moveThumb(th, b);
+    cancelAnimationFrame(viewSwitchRaf);
+    viewSwitchRaf = requestAnimationFrame(() => setTimeout(() => { renderHome(); window.scrollTo(0, 0); }, 0));
   });
   bind('[data-level]', 'click', (e) => { localStorage.setItem(LEVEL_KEY, e.currentTarget.dataset.level); renderHome(); });
   // Press-and-hold any favorite to drag it. Works whatever the sort: dropping switches the list to "My order"
@@ -971,17 +1024,10 @@ function renderHome() {
   mountStrips(false);
   list = list.filter((r) => !r.placeholder);
   list.forEach((r) => loadObs(r).then(async () => {
-    mountStrips(false, r.id);
     if (!hasStationDepth(r)) await loadModelDepth(r);
-    const el = document.getElementById(`depth-${r.id}`);
-    if (el) el.innerHTML = depthChip(r);
-    scheduleResort();
+    lateUpdate(r.id, 'obs');
   }));
-  list.forEach((r) => loadStatus(r).then(() => {
-    const el = document.getElementById(`status-${r.id}`);
-    if (el) el.innerHTML = statusLine(r);
-    const dp = document.getElementById(`depth-${r.id}`); if (dp) dp.innerHTML = depthChip(r);
-  }));
+  list.forEach((r) => loadStatus(r).then(() => lateUpdate(r.id, 'status')));
   queueLoad(list.filter((r) => !state.data[r.id]?.[getLevel()]));
 }
 
@@ -1120,7 +1166,7 @@ function mountStrips(labels, onlyId) {
   const done = [];
   document.querySelectorAll('[data-strip]').forEach((el) => {
     const r = byId(el.dataset.strip);
-    if (!r || (onlyId && r.id !== onlyId)) return;
+    if (!r || (onlyId && !(onlyId instanceof Set ? onlyId.has(r.id) : r.id === onlyId))) return;
     const s = state.data[r.id]?.[getLevel()];
     if (!s) return;
     const first = !el.dataset.mounted;
@@ -1165,7 +1211,8 @@ async function loadStatus(r) {
   return data;
 }
 
-const fmtDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const MD_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }), fmtDateMemo = new Map();
+const fmtDate = (iso) => { let v = fmtDateMemo.get(iso); if (v == null) { v = MD_FMT.format(new Date(`${iso}T12:00:00`)); fmtDateMemo.set(iso, v); } return v; };
 const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
 
 // Lift hours: from the resort's feed when it publishes them, else known/typical hours (minutes after midnight).

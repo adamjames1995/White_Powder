@@ -6,7 +6,7 @@ import { AV, ACC, HOLIDAY_ACC, holidaysOn, accLabel, DEFAULT_AV, randomAvatar, e
 import { plan, feedFor, LEVELS as AI_LEVELS, SNOW } from '/lib/plan.js';
 import { setDriveUnits, stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
 import { CATALOG, logoUrl, openingFor, passOf, PASSES, slug, RESORTS as DEFAULT_RESORTS } from '/lib/resorts.js';
-import { loadResorts, sumDays, MODELS, midFt } from '/lib/snow.js';
+import { pastDays, loadResorts, sumDays, MODELS, midFt } from '/lib/snow.js';
 import { fetchDetail, compass } from '/lib/detail.js';
 import { foodQuery, fetchOverpass, buildFood } from '/lib/food.js';
 import { getMountains, saveMountains, getFavorites, saveFavorites, uniqueId, measureElevations, searchPlaces, nearestSnotel, hasSavedMountains } from '/lib/store.js';
@@ -293,14 +293,17 @@ function sharedScale() {
 }
 const LEVEL_IDS = ['base', 'mid', 'summit'];
 
-/** Past days: SNOTEL-reported daily new snow when available, otherwise modeled. */
+/** Past days: the resort's own snow report when it publishes one, then the SNOTEL station, then the model. */
 function historyDays(r, s) {
+  const obs = snotelCache.get(r.id), rp = statusCache.get(r.id)?.data?.report;
+  return pastDays({ history: s.history, today: s.days?.[0]?.date, snow: rp?.snow, log: rp?.log, daily: (obs && !obs.error && obs.daily) || [] });
+}
+/** Measured new snow: the resort's report if it's from the last day, else the SNOTEL station. null = nothing measured. */
+function measuredNew(r) {
+  const sn = statusCache.get(r.id)?.data?.report?.snow, today = state.data?.[r.id]?.[getLevel()]?.days?.[0]?.date;
+  if (sn && Number.isFinite(sn.h24) && sn.date === today) return { h24: sn.h24, h72: sn.h72, time: sn.time, resort: true };
   const obs = snotelCache.get(r.id);
-  const rep = new Map((obs && !obs.error && obs.daily ? obs.daily : []).map((d) => [d.date, d.newIn]));
-  return (s.history || []).slice(-15).map((d) => {
-    const v = rep.get(d.date);
-    return v != null ? { date: d.date, snow: v, src: 'rep' } : { date: d.date, snow: d.snow, mixed: d.mixed, src: 'est' };
-  });
+  return obs && !obs.error && Number.isFinite(obs.new24In) ? { h24: obs.new24In, h72: obs.new72In, time: obs.time, resort: false } : null;
 }
 
 function shownList(sorted = true) {
@@ -398,8 +401,8 @@ function depthOf(r) {
   return v == null ? null : v;
 }
 function recentOf(r) {
-  const o = snotelCache.get(r.id);
-  if (o && !o.error && o.new72In != null) return o.new72In;
+  const h72 = measuredNew(r)?.h72 ?? snotelCache.get(r.id)?.new72In;
+  if (h72 != null) return h72;
   const s = state.data?.[r.id]?.[getLevel()];
   return s?.current?.modeled72In ?? null;
 }
@@ -418,11 +421,11 @@ function dayInsight(r, i) {
 }
 function dayInsightRaw(r, i) {
   const d = state.data?.[r.id], lv = d?.[getLevel()]; if (!lv?.days) return null;
-  // Past days use what the chart shows: the station's reported snowfall when there is one, else the model.
+  // Past days use what the chart shows: the reported snowfall when there is one, else the model.
   const rep = new Map(historyDays(r, lv).filter((h) => h.src === 'rep').map((h) => [h.date, h.snow]));
   const hist = (lv.history || []).map((h) => (rep.has(h.date) ? { ...h, snow: rep.get(h.date) } : h));
-  const obs = snotelCache.get(r.id), rep24 = obs && !obs.error && Number.isFinite(obs.new24In) ? obs.new24In : null;
-  const fut = lv.days.map((d, k) => (k === 0 && rep24 != null && rep24 > (d.snow || 0) ? { ...d, snow: rep24 } : d)); // today: at least what the station already measured
+  const rep24 = measuredNew(r)?.h24 ?? null;
+  const fut = lv.days.map((d, k) => (k === 0 && rep24 != null && rep24 > (d.snow || 0) ? { ...d, snow: rep24 } : d)); // today: at least what's already been measured
   const all = hist.concat(fut), j = hist.length + i, day = all[j];
   if (!day || j < 0) return null;
   const at = (lvl) => { const x = d[lvl]; return x ? (x.history || []).concat(x.days || []).find((y) => y.date === day.date) : null; };
@@ -521,7 +524,7 @@ function openScoreSheet(r) {
   const d = state.data?.[r.id], s = d?.[getLevel()], cur = s?.current || {}, sumCur = d?.summit?.current || {};
   const now = dayInsight(r, 0);
   const st = statusCache.get(r.id)?.data, si = statusInfo(r);
-  const obs = snotelCache.get(r.id), rep = obs && !obs.error && obs.new24In != null;
+  const rep = measuredNew(r);
   const wx = weatherNow(s || {}, r);
   const meaning = { Epic: 'Drop everything — deep, good snow and few things in the way.', Great: 'A really good day to go.', Good: 'Worth the trip; some fresh snow or good conditions.', Fair: 'Skiable, nothing special — groomers and sunshine at best.', Meh: 'Probably skip it unless you just want laps.' }[b.label];
   const row = (k, v) => (v ? `<div class="ss-r"><span>${k}</span><b>${v}</b></div>` : '');
@@ -534,7 +537,7 @@ function openScoreSheet(r) {
     <div class="ss-grid">
       ${row('Lifts', si?.text ? esc(si.text) : '')}
       ${row('Weather', wx ? `${WX_ICON[wx.kind]} ${esc(wx.label)}` : 'Dry')}
-      ${row('Last 24 h', `${inch(rep ? obs.new24In : cur.modeled24In)} ${rep ? '(reported)' : '(est.)'}`)}
+      ${row('Last 24 h', `${inch(rep ? rep.h24 : cur.modeled24In)} ${rep ? '(reported)' : '(est.)'}`)}
       ${row('Temps', LEVEL_ORDER.map((lv) => { const t = d?.[lv]?.current?.tempF; return Number.isFinite(t) ? `${lv[0].toUpperCase()} ${Math.round(t)}°` : ''; }).filter(Boolean).join(' · '))}
       ${row('Wind up top', Number.isFinite(sumCur.windMph) ? `${Math.round(sumCur.windMph)} mph${Number.isFinite(sumCur.gustMph) ? `, gusts ${Math.round(sumCur.gustMph)}` : ''}` : '')}
       ${row('Snow level', Number.isFinite(cur.snowLevelFt) ? `${(Math.round(cur.snowLevelFt / 100) * 100).toLocaleString()}′` : '')}
@@ -1036,7 +1039,7 @@ function renderHome() {
     if (!hasStationDepth(r)) await loadModelDepth(r);
     lateUpdate(r.id, 'obs');
   }));
-  list.forEach((r) => loadStatus(r).then(() => lateUpdate(r.id, 'status')));
+  list.forEach((r) => loadStatus(r).then((st) => { lateUpdate(r.id, 'status'); if (st?.report?.snow) lateUpdate(r.id, 'obs'); })); // a snow report redraws the bars too
   queueLoad(list.filter((r) => !state.data[r.id]?.[getLevel()]));
 }
 
@@ -1375,9 +1378,8 @@ function obsTime(iso) {
 }
 
 function last24Box(r, s, compact) {
-  const obs = snotelCache.get(r.id);
-  const reported = obs && !obs.error && obs.new24In != null;
-  const val = reported ? obs.new24In : s.current?.modeled24In;
+  const obs = snotelCache.get(r.id), reported = measuredNew(r);
+  const val = reported ? reported.h24 : s.current?.modeled24In;
   if (compact) {
     return `<div class="l24 c">
     <div class="l24-k">Last 24h</div>
@@ -1388,7 +1390,7 @@ function last24Box(r, s, compact) {
   return `<div class="l24">
     <div class="l24-k">Last 24 Hours</div>
     <div class="l24-v">${inch(val)}</div>
-    <div class="l24-t">${esc(reported ? obsTime(obs.time) : 'Model')}</div>
+    <div class="l24-t">${esc(reported ? obsTime(reported.time) : 'Model')}</div>
     <div class="l24-s ${reported ? 'rep' : 'est'}">${reported ? 'Reported ✓' : r.snotel && !obs ? 'Loading…' : 'Estimated ⓘ'}</div>
   </div>`;
 }
@@ -1406,7 +1408,7 @@ function stripCols(days, scaleMax, labels, hist, dims = DIMS.normal) {
   }).join('');
 }
 
-/** Past days in blocks of 5 counted back from yesterday, oldest block on the left: Past 11-15 · Past 6-10 · Past 1-5. */
+/** Past days in blocks of 5 counted back from the latest one, oldest block on the left: Past 11-15 · Past 6-10 · Past 1-5. */
 function histGroups(history, compact, grp) {
   const n = history.length, out = [];
   for (let a = 1; a <= n; a += 5) {
@@ -1538,7 +1540,7 @@ function renderResort(r) {
   });
   loadObs(r).then(() => {
     if (location.hash !== `#/resort/${r.id}`) return;
-    mountStrips(true);
+    mountStrips(true, new Set([r.id]));
     const rep = document.getElementById('report');
     if (rep) rep.innerHTML = reportHtml(r, s);
   });
@@ -1554,6 +1556,7 @@ function renderResort(r) {
   loadStatus(r).then((st) => {
     const el = document.getElementById('status-d');
     if (!el || location.hash !== `#/resort/${r.id}`) return;
+    if (st?.report?.snow) { mountStrips(true, new Set([r.id])); const rep = document.getElementById('report'); if (rep) rep.innerHTML = reportHtml(r, s); }
     const link = (st && st.url) || r.camsUrl || null;
     const hasLifts = st?.lifts?.length;
     el.innerHTML = statusLine(r) + (hasLifts ? ` <button class="slink linkbtn" id="liftlines">${st.hasWaits ? 'Lift lines' : 'Lifts'} ›</button>` : '') + (link ? ` <a class="slink" href="${esc(link)}" target="_blank" rel="noopener">Resort status ↗</a>` : '');
@@ -1604,7 +1607,17 @@ function snowLevelNote(level, r) {
 }
 
 function reportHtml(r, s) {
-  const obs = snotelCache.get(r.id);
+  const obs = snotelCache.get(r.id), m = measuredNew(r);
+  if (m?.resort) {
+    const okObs = obs && !obs.error;
+    return `<div class="tiles">
+      <div class="tile"><div class="k">Last 24 h</div><div class="v">${inch(m.h24)}</div></div>
+      ${m.h72 != null ? `<div class="tile"><div class="k">Last 72 h</div><div class="v">${inch(m.h72)}</div></div>` : ''}
+      ${okObs && obs.depthIn != null ? `<div class="tile"><div class="k">Snow depth</div><div class="v">${snowNum(obs.depthIn)}${sfx()}</div></div>` : ''}
+      ${okObs && obs.sweIn != null ? `<div class="tile"><div class="k">Snow water equiv.</div><div class="v">${inch1(obs.sweIn)}</div></div>` : ''}
+    </div>
+    <p class="small muted" style="margin:10px 0 0">New snow reported by ${esc(r.name)} · ${esc(obsTime(m.time))}.${okObs ? ` Depth and water from ${esc(r.snotel?.name || 'nearby')} SNOTEL.` : ''}</p>`;
+  }
   if (!r.snotel || !obs || obs.error) {
     const why = !r.snotel ? 'No SNOTEL station nearby — showing model estimates.' : !obs ? 'Loading SNOTEL…' : 'SNOTEL unavailable right now — showing model estimates.';
     return `<div class="tiles">

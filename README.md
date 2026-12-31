@@ -12,7 +12,7 @@ Starts with Palisades Tahoe, Kirkwood, Whistler Blackcomb, Stevens Pass and Crys
   - A Kuchera-style snow-to-liquid ratio (colder means fluffier), clamped to between 5:1 and 25:1.
 - **Blend:** The daily blend is the mean of the models that have data for that day. The whisker on the chart shows the model range (GEM ends at about 10 days).
 - **Snow level:** The models' freezing level minus 1,000 ft.
-- **Observed snow:** The rise in depth at the nearest SNOTEL station over the last 24 and 72 hours. Whistler has no SNOTEL station, so it shows modeled snow instead.
+- **Observed snow:** The resort's own snow report where its feed publishes one (Alterra resorts, e.g. Palisades and Crystal). Each day's reported 24 h total is saved, and days not saved yet are worked out from the report's 48 h / 72 h / 7-day totals. Otherwise an estimate from the nearest SNOTEL station, then the model. Past bars are dated by report day: the 31st is what was reported on the morning of the 31st.
 
 Limitations: base and summit share one model grid cell, so their precipitation is the same. Only the rain/snow split and density differ between them. This setup won't capture localized orographic bands (for example Stevens convergence zones) as well as a tuned model would. Treat numbers more than 7 days out as trend signals.
 

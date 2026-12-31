@@ -34,19 +34,27 @@ export function parseSnotelCsv(csv) {
   };
 }
 
-/** Daily CSV (start-of-day values): new snow for day D = depth(D+1) − depth(D), floored at 0. */
+/**
+ * Daily CSV (start-of-day depth, SWE, accumulated precip, then the day's average temp) → new snow per REPORT day:
+ * the row for day D covers the 24 h ending at the start of D, matching how resorts date their snow reports.
+ * Depth change alone misses snow that fell while the pack settled, so when it was cold enough to snow we also
+ * count the water the pack gained (never more than what fell) at 10:1, and keep whichever is larger.
+ */
 export function parseSnotelDailyCsv(csv) {
   const rows = csv.split('\n').filter((l) => l.trim() && !l.startsWith('#')).slice(1)
     .map((l) => {
-      const [date, snwd] = l.split(',');
-      const v = snwd === undefined || snwd.trim() === '' ? null : Number(snwd);
-      return { date: date.trim().slice(0, 10), depth: Number.isFinite(v) ? v : null };
+      const [date, ...rest] = l.split(',');
+      const [depth, swe, prec, tavg] = [0, 1, 2, 3].map((i) => { const v = rest[i]; return v === undefined || v.trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v); });
+      return { date: date.trim().slice(0, 10), depth, swe, prec, tavg };
     })
     .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.date));
   const out = [];
-  for (let i = 0; i < rows.length - 1; i++) {
-    const a = rows[i].depth, b = rows[i + 1].depth;
-    out.push({ date: rows[i].date, newIn: a == null || b == null ? null : Math.max(0, b - a) });
+  const gain = (a, b) => (a == null || b == null ? null : Math.max(0, b - a));
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1], b = rows[i];
+    const rise = gain(a.depth, b.depth), swe = gain(a.swe, b.swe), prec = gain(a.prec, b.prec);
+    const fromWater = swe != null && prec != null && a.tavg != null && a.tavg <= 32 ? Math.min(swe, prec) * 10 : 0;
+    out.push({ date: b.date, newIn: rise == null ? null : Math.round(Math.max(rise, fromWater) * 10) / 10, precipIn: prec == null ? null : Math.round(prec * 100) / 100 });
   }
   return out;
 }
@@ -56,7 +64,7 @@ export default async function handler(req, res) {
   if (!/^\d+:[A-Z]{2}:SNTL$/i.test(triplet)) return res.status(400).json({ error: 'bad triplet' });
   const url = `https://wcc.sc.egov.usda.gov/reportGenerator/view_csv/customSingleStationReport/hourly/${triplet}%7Cid=%22%22%7Cname/-72,0/SNWD::value,WTEQ::value,TOBS::value`;
   try {
-    const dailyUrl = `https://wcc.sc.egov.usda.gov/reportGenerator/view_csv/customSingleStationReport/daily/${triplet}%7Cid=%22%22%7Cname/-16,0/SNWD::value`;
+    const dailyUrl = `https://wcc.sc.egov.usda.gov/reportGenerator/view_csv/customSingleStationReport/daily/${triplet}%7Cid=%22%22%7Cname/-16,0/SNWD::value,WTEQ::value,PREC::value,TAVG::value`;
     const [r, rd] = await Promise.all([fetch(url), fetch(dailyUrl).catch(() => null)]);
     if (!r.ok) throw new Error(`NRCS ${r.status}`);
     const out = parseSnotelCsv(await r.text());

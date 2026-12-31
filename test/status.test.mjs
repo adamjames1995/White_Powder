@@ -28,3 +28,15 @@ test('vail feed merges grooming-area lifts and prefers the page count', async ()
   const s2 = summarize(fromVailHtml(`<script>FR.TerrainStatusFeed = ${JSON.stringify(feed)};</script>`));
   assert.equal(s2.total, 3);
 });
+
+test('mtnpowder snow report: mid-mountain totals, dated by report day, logged once a morning', async () => {
+  const { fromMtnReport, snowLog } = await import('../api/status.js');
+  const r = fromMtnReport({ SnowReport: { LastUpdate: '2026-12-31T10:47:52-0800', BaseArea: { BaseIn: '65', Last24HoursIn: '14' },
+    MidMountainArea: { BaseIn: '78', Last24HoursIn: '26', Last48HoursIn: '--', Last72HoursIn: '49', Last7DaysIn: '71' }, SummitArea: { BaseIn: '--', Last24HoursIn: '--' } } });
+  assert.deepEqual(r.snow, { date: '2026-12-31', time: '2026-12-31T10:47', h24: 26, h48: null, h72: 49, d7: 71 });
+  assert.deepEqual([r.base, r.mid, r.summit], [65, 78, null]);
+  const calls = [], db = async (...c) => { calls.push(c[0]); return c[0] === 'HGETALL' ? ['2026-12-30', '19', '2026-12-31', '26'] : 1; };
+  assert.deepEqual(await snowLog('palisades', r.snow, db), { '2026-12-30': 19, '2026-12-31': 26 });
+  await snowLog('palisades', { ...r.snow, time: '2026-12-31T16:00' }, db);
+  assert.deepEqual([calls[0], calls[3]], ['HSET', 'HSETNX']);
+});

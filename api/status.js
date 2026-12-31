@@ -97,13 +97,28 @@ export function fromLiftie(j) {
   if (!lifts.length) throw new Error('liftie: no lifts');
   return lifts;
 }
-/** Alterra's mtnpowder resort feed: the resort's own reported snow depth at base, mid and summit. */
+/** Alterra's mtnpowder resort feed: the resort's own reported snow depth at base, mid and summit, plus its new-snow totals. */
 export function fromMtnReport(j) {
   const sr = j?.SnowReport; if (!sr) return null;
   const n = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? Math.round(x) : null; };
+  // New snow from one spot, so the totals subtract cleanly: mid-mountain is the headline number resorts (and OpenSnow) quote.
+  const spot = [sr.MidMountainArea, sr.SummitArea, sr.BaseArea].find((a) => a && n(a.Last24HoursIn) != null);
+  const at = String(sr.LastUpdate || j.LastUpdate || '');
+  const snow = spot && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at)
+    ? { date: at.slice(0, 10), time: at.slice(0, 16), h24: n(spot.Last24HoursIn), h48: n(spot.Last48HoursIn), h72: n(spot.Last72HoursIn), d7: n(spot.Last7DaysIn) } : null;
   const rep = { base: n(sr.BaseArea?.BaseIn), mid: n(sr.MidMountainArea?.BaseIn), summit: n(sr.SummitArea?.BaseIn),
-    new24: n(sr.BaseArea?.Last24HoursIn ?? sr.Last24HoursIn ?? sr.SummitArea?.Last24HoursIn), updated: sr.LastUpdate || null, operating: j.OperatingStatus || null };
-  return rep.base != null || rep.mid != null || rep.summit != null ? rep : null;
+    snow, updated: at || null, operating: j.OperatingStatus || null };
+  return snow || rep.base != null || rep.mid != null || rep.summit != null ? rep : null;
+}
+/** Save each day's reported 24 h total, so past bars show exactly what the resort reported. Returns { date: inches }. */
+export async function snowLog(id, snow, db = redis) {
+  const key = `wp:snowlog:${id}`;
+  // The morning report is the official one; an afternoon update only fills in a day we have nothing for.
+  await db(+snow.time.slice(11, 13) < 12 ? 'HSET' : 'HSETNX', key, snow.date, snow.h24);
+  await db('EXPIRE', key, 60 * 86400);
+  const flat = (await db('HGETALL', key)) || [], out = {};
+  for (let i = 0; i < flat.length; i += 2) if (Number.isFinite(Number(flat[i + 1]))) out[flat[i]] = Number(flat[i + 1]);
+  return out;
 }
 /** Resort-reported snow depth from the other feeds (inches): { base, mid, summit }. */
 const fnum = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : null; };
@@ -280,6 +295,7 @@ export default async function handler(req, res) {
     const seenRun = new Set();
     const runs = (lifts.runs || []).filter((x) => !seenRun.has(x.name) && seenRun.add(x.name)).slice(0, 400);
     const liftList = lifts.countOnly ? [] : lifts.filter((l, i, a) => a.findIndex((x) => x.name === l.name) === i).map(({ name, status, wait }) => ({ name, status, wait }));
+    if (lifts.report?.snow) try { lifts.report.log = await snowLog(id, lifts.report.snow); } catch { /* Redis optional */ }
     // Remember the most recent time lifts were running, so overnight we can still say "5 lifts open (last report)".
     let last = null;
     try {

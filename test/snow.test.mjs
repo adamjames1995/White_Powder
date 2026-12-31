@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { snowFraction, slr, hourlySnowIn, processPoint, forecastUrl, resortPoints, MODELS } from '../lib/snow.js';
+import { snowFraction, slr, hourlySnowIn, processPoint, forecastUrl, resortPoints, MODELS, reportedDaily, pastDays } from '../lib/snow.js';
 import { RESORTS } from '../lib/resorts.js';
 import { parseSnotelCsv, parseSnotelDailyCsv } from '../api/snotel.js';
 
@@ -86,7 +86,7 @@ test('SNOTEL daily CSV gives per-day new snow from depth change', () => {
   const csv = ['#x', 'Date,Snow Depth (in) Start of Day Values', '2026-11-18,30', '2026-11-19,36', '2026-11-20,34', '2026-11-21,', '2026-11-22,40'].join('\n');
   const d = parseSnotelDailyCsv(csv);
   assert.deepEqual(d.map((x) => x.newIn), [6, 0, null, null]);
-  assert.equal(d[0].date, '2026-11-18');
+  assert.equal(d[0].date, '2026-11-19'); // reported the morning after
 });
 
 test('processPoint splits past days into history', () => {
@@ -123,4 +123,36 @@ test('detail: Day/Night periods, SLR, precip type, hourly per date', async () =>
   assert.equal(precipType(0, 0), 'none');
   assert.equal(night.pop, 100);
   assert.equal(d.hours.filter((x) => x.date === '2026-11-23').length, 24);
+});
+
+// Real station rows and resort totals from Palisades, Dec 31 2026 (OpenSnow showed 66" for the 27th–31st).
+const PALI_CSV = ['#x', 'Date,Depth,SWE,Precip,Tavg', '2026-12-24,39,11.1,12.60,', '2026-12-25,31,10.4,12.60,', '2026-12-26,36,10.8,13.00,', '2026-12-27,44,12.2,14.40,',
+  '2026-12-28,41,12.2,14.40,', '2026-12-29,36,11.0,14.60,', '2026-12-30,34,11.3,16.30,', '2026-12-31,40,16.4,18.00,'].join('\n');
+const PALI = { date: '2026-12-31', time: '2026-12-31T10:47', h24: 26, h48: null, h72: 49, d7: 71 };
+const hist = ['25', '26', '27', '28', '29', '30'].map((d) => ({ date: `2026-12-${d}`, snow: 1 }));
+
+test('past bars match the resort report even while the snowpack settles', () => {
+  const p = pastDays({ history: hist, today: '2026-12-31', snow: PALI, daily: parseSnotelDailyCsv(PALI_CSV) });
+  assert.equal(p.at(-1).date, '2026-12-31');
+  assert.deepEqual(p.slice(-5).map((d) => Math.round(d.snow)), [17, 0, 2, 21, 26]);
+  assert.equal(Math.round(p.slice(-5).reduce((a, d) => a + d.snow, 0)), 66);
+});
+
+test('saved daily reports win over the split of multi-day totals', () => {
+  const m = reportedDaily(PALI, { '2026-12-30': 19 });
+  assert.equal(m.get('2026-12-30'), 19);
+  assert.equal(m.get('2026-12-29'), 4);
+  assert.equal(Math.round([...m.values()].reduce((a, b) => a + b, 0)), 71);
+});
+
+test('no report or station: past days stay modeled and end yesterday', () => {
+  const p = pastDays({ history: hist, today: '2026-12-31' });
+  assert.equal(p.at(-1).date, '2026-12-30');
+  assert.ok(p.every((d) => d.src === 'est' && d.snow === 1));
+});
+
+test('station counts cold snowfall hidden by settling, but not rain', () => {
+  const csv = (t) => ['#x', 'h', `2026-12-01,40,10,12,${t}`, '2026-12-02,40,11,13,'].join('\n');
+  assert.equal(parseSnotelDailyCsv(csv(25))[0].newIn, 10);
+  assert.equal(parseSnotelDailyCsv(csv(38))[0].newIn, 0);
 });

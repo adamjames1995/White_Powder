@@ -1265,7 +1265,7 @@ function statusInfo(r) {
   if (st && !st.error && st.found !== false && st.total > 0) {
     const why = [...new Set((st.reasons || []).map((x) => holdWhy(x.text)))].join(', ');
     if (st.open > 0) {
-      return { cls: 'open', text: `Open · ${st.open}/${st.total} lifts`, note: `${st.relayAt && Date.now() - Date.parse(st.relayAt) > 20 * 60e3 ? `as of ${whenShort(st.relayAt)} · ` : ''}Today ${fmtHM(h.open)}–${fmtHM(h.close)}${st.hold ? ` · ${st.hold} on hold${why ? ` (${why})` : ''}` : ''}`, pctOf: [st.open, st.total] };
+      return { cls: 'open', text: `Open · ${st.open}/${st.total} lifts`, note: `${st.relayAt && Date.now() - Date.parse(st.relayAt) > 20 * 60e3 ? `as of ${whenShort(st.relayAt)} · ` : ''}${st.hold ? `${st.hold} on hold${why ? ` (${why})` : ''} · ` : ''}Today ${fmtHM(h.open)}–${fmtHM(h.close)}`, pctOf: [st.open, st.total] };
     }
     if (st.hold > 0) return { cls: 'hold', text: `On hold · ${st.hold} lift${st.hold > 1 ? 's' : ''} paused`, note: `${why || 'Usually wind or weather'} · Today ${fmtHM(h.open)}–${fmtHM(h.close)}` };
     if (future) return { cls: 'closed', text: `Closed · Opens ${when}`, note: opensNote };
@@ -1395,7 +1395,7 @@ function last24Box(r, s, compact) {
   </div>`;
 }
 
-const DIMS = { normal: { col: 34, barH: 104 }, compact: { col: 25, barH: 66 } }; // barH + the number on top must fit the .bars box (80px compact, 124px normal) so tall bars never reach the labels above
+const DIMS = { normal: { col: 34, barH: 104 }, compact: { col: 25, barH: 56 } }; // barH + the number on top must fit the .bars box (70px compact, 124px normal) so tall bars never reach the labels above
 const RAIN_H = 6; // rain adds no snow, so a rainy day still gets a short blue bar to show up
 /** A day's bar color: '' snow (white), 'mixed' (white-to-blue fade) or 'rain' (blue). Measured past days are snow. */
 const dayKind = (d) => (d.liquidIn > 0.02 ? { mix: 'mixed', rain: 'rain' }[precipType(d.liquidIn, d.rainIn || 0)] || '' : '');

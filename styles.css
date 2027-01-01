@@ -1369,7 +1369,7 @@ html[data-theme="light"] .wh-lift.likely { color: #b91c1c; } html[data-theme="li
 .psr-i { display: none; }
 .rc-head .mstatus { line-height: 1.22; }
 .rc-head .sub { line-height: 1.25; }
-.strip.compact .bars { height: 80px; }
+.strip.compact .bars { height: 70px; }
 .strip.compact .vl { font-size: 11px; line-height: 12px; margin-bottom: 1px; font-weight: 700; color: var(--text-primary); }
 .l24 .l24-v { flex: 1; display: grid; place-items: center; }
 .l24.c .l24-v { font-size: 30px; margin: 4px 0; }
@@ -1432,7 +1432,11 @@ html[data-theme="light"] .crowd.c-quiet { color: #15803d; } html[data-theme="lig
 .rc-head .mstatus .snote { line-height: 15px; height: 15px; }
 .rc-head .psrow { height: 26px; margin-top: 3px; }
 .rc-head .psrow .pscore { width: 24px; height: 24px; }
-.rc-head .rc-title { height: 100px; } .rc-head .rc-side { max-height: 100px; }
+/* status and its note share one line; a long note is cut with … (the resort page shows it in full) */
+.rc-head .mstatus { grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr); grid-template-rows: 17px; height: 17px; }
+.rc-head .mstatus .snote { grid-column: auto; padding-left: 0; line-height: 17px; height: 17px; }
+.rc-head .mstatus .ssep { display: inline; white-space: pre; }
+.rc-head .rc-title { height: 86px; } .rc-head .rc-side { max-height: 86px; }
 .bbird { width: 17px; height: 15px; object-fit: contain; vertical-align: -2px; margin-right: 2px; }
 /* ---------- sky backdrop on cards when it isn't snowing: sun, drifting clouds, fog ---------- */
 .card.rc > .sky { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
@@ -1479,7 +1483,7 @@ html[data-theme="light"] .sky .cl { --cl: rgba(120,135,155,.12); } html[data-the
 .dtitle > .sky, .dtitle > .flakes { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .dtitle > :not(.sky):not(.flakes) { position: relative; z-index: 1; }
 /* Long Epic/Ikon lists: the browser skips layout + paint for cards that are off screen */
-#app > .swc { content-visibility: auto; contain-intrinsic-size: auto 239px; }
+#app > .swc { content-visibility: auto; contain-intrinsic-size: auto 215px; }
 /* stronger, readable cloud + fog backdrops (they disappeared on phones) */
 .sky.cloudy { background: linear-gradient(180deg, rgba(160,172,190,.20), rgba(160,172,190,.06) 60%, transparent); }
 .sky.cloudy .cl, .sky.partly .cl { --cl: rgba(215,224,236,.30); filter: blur(1.5px); }

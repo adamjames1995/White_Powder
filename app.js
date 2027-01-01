@@ -6,7 +6,7 @@ import { AV, ACC, HOLIDAY_ACC, holidaysOn, accLabel, DEFAULT_AV, randomAvatar, e
 import { plan, feedFor, LEVELS as AI_LEVELS, SNOW } from '/lib/plan.js';
 import { setDriveUnits, stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
 import { CATALOG, logoUrl, openingFor, passOf, PASSES, slug, RESORTS as DEFAULT_RESORTS } from '/lib/resorts.js';
-import { pastDays, loadResorts, sumDays, MODELS, midFt } from '/lib/snow.js';
+import { pastDays, loadResorts, sumDays, upcomingDays, ROLL_HOUR, MODELS, midFt } from '/lib/snow.js';
 import { fetchDetail, compass, precipType } from '/lib/detail.js';
 import { foodQuery, fetchOverpass, buildFood } from '/lib/food.js';
 import { getMountains, saveMountains, getFavorites, saveFavorites, uniqueId, measureElevations, searchPlaces, nearestSnotel, hasSavedMountains } from '/lib/store.js';
@@ -103,7 +103,7 @@ function loadCached() {
     if (c?.data) {
       // Forecasts saved before a data upgrade (e.g. no sky fields yet) still show instantly, but count as stale
       // so they're refetched right away instead of waiting out the normal refresh interval.
-      const old = Object.values(c.data).some((d) => d?.base?.current && !('cloudPct' in d.base.current));
+      const old = Object.values(c.data).some((d) => d?.base?.current && (!('cloudPct' in d.base.current) || !d.base.skiDays));
       state = { data: c.data, fetchedAt: old ? 0 : c.fetchedAt, dataAt: old ? {} : c.dataAt || {}, error: null };
     }
   } catch {}
@@ -288,7 +288,7 @@ function sharedScale() {
   return Math.max(12, ...shownList(false).list.concat(location.hash.startsWith('#/resort/') ? [byId(location.hash.split('/')[2])].filter(Boolean) : []).flatMap((r) =>
     LEVEL_IDS.flatMap((lv) => {
       const s = state.data?.[r.id]?.[lv];
-      return s ? [...historyDays(r, s).map((d) => d.snow), ...s.days.slice(0, 15).map((d) => d.snow)] : [];
+      return s ? [...historyDays(r, s).map((d) => d.snow), ...upcoming(r, s.days).slice(0, 15).map((d) => d.snow)] : [];
     })));
 }
 const LEVEL_IDS = ['base', 'mid', 'summit'];
@@ -296,8 +296,14 @@ const LEVEL_IDS = ['base', 'mid', 'summit'];
 /** Past days: the resort's own snow report when it publishes one, then the SNOTEL station, then the model. */
 function historyDays(r, s) {
   const obs = snotelCache.get(r.id), rp = statusCache.get(r.id)?.data?.report;
-  return pastDays({ history: s.history, today: s.days?.[0]?.date, snow: rp?.snow, log: rp?.log, daily: (obs && !obs.error && obs.daily) || [] });
+  const past = pastDays({ history: s.history, today: s.days?.[0]?.date, snow: rp?.snow, log: rp?.log, daily: (obs && !obs.error && obs.daily) || [] });
+  // After 3 pm today has left the forecast. No report for it yet? Show its modeled snow as the newest past bar.
+  const today = resortIso(r), t = resortHour(r) >= ROLL_HOUR && s.days?.find((d) => d.date === today);
+  if (t && !past.some((d) => d.date === today)) past.push({ date: today, snow: t.snow, liquidIn: t.liquidIn, rainIn: t.rainIn, src: 'est' });
+  return past.slice(-15);
 }
+/** The forecast from today — or from tomorrow once it's 3 pm at the resort. */
+const upcoming = (r, days) => upcomingDays(days, resortIso(r), resortHour(r));
 /** Measured new snow: the resort's report if it's from the last day, else the SNOTEL station. null = nothing measured. */
 function measuredNew(r) {
   const sn = statusCache.get(r.id)?.data?.report?.snow, today = state.data?.[r.id]?.[getLevel()]?.days?.[0]?.date;
@@ -905,7 +911,7 @@ function renderHome() {
     }
     // Powder alert for each elevation, stacked in one cell: the card is as tall as the tallest level needs,
     // so flipping Base / Mid / Summit never changes its height.
-    const pds = LEVEL_IDS.map((lv) => { const sl = state.data[r.id]?.[lv]; return prefs.resorts.includes(r.id) && sl ? powderDay(sl.days, prefs) : null; });
+    const pds = LEVEL_IDS.map((lv) => { const sl = state.data[r.id]?.[lv]; return prefs.resorts.includes(r.id) && sl ? powderDay(upcoming(r, sl.days), prefs) : null; });
     const pow = pds.some(Boolean) ? `<div class="powstack">${pds.map((p, i) => `<span class="powmini${LEVEL_IDS[i] === getLevel() ? ' on' : ''}"${p ? ` title="Powder alert: ${inch(p.snow)} ${dow(p.date)}">❄${inch(p.snow)}<b>${dow(p.date)}</b>` : '>'}</span>`).join('')}</div>` : '';
     const wx = weatherNow(s, r);
     return `
@@ -1190,7 +1196,7 @@ function mountStrips(labels, onlyId) {
     const morph = !first && el.dataset.lvl && el.dataset.lvl !== getLevel() && !matchMedia('(prefers-reduced-motion: reduce)').matches
       ? [...el.querySelectorAll('.bar')].map((b) => b.offsetHeight) : null;
     el.dataset.lvl = getLevel();
-    const html = snowStrip(historyDays(r, s), s.days.slice(0, 15), last24Box(r, s, compact), scale, labels || el.dataset.labels === '1', compact);
+    const html = snowStrip(historyDays(r, s), upcoming(r, s.days).slice(0, 15), last24Box(r, s, compact), scale, labels || el.dataset.labels === '1', compact);
     if (!first && html === el._html) return; // same picture (e.g. station data re-check): don't interrupt an animation
     el._html = html; el.innerHTML = html;
     done.push([el, compact, morph, first]);
@@ -1507,7 +1513,7 @@ function renderResort(r) {
           <div class="tile"><div class="k">Snow level</div><div class="v">${ft(s.current?.snowLevelFt)}</div><div class="s">${snowLevelNote(s.current?.snowLevelFt, r)}</div></div>
           <div class="tile"><div class="k">Next 24 h · summit</div><div class="v">${inch(s.current?.next24In)}</div><div class="s">Base ${inch(b.current?.next24In)}</div></div>
         </div>
-        <div class="table-scroll" style="margin-top:12px">${dayTable(s.days, b.days)}</div>
+        <div class="table-scroll" style="margin-top:12px">${dayTable(upcoming(r, s.days), upcoming(r, b.days))}</div>
       </div>
     </section>
 
@@ -1585,10 +1591,10 @@ function renderResort(r) {
   } else go();
 
   const more = document.getElementById('more-chart');
-  more.addEventListener('toggle', () => { if (more.open) drawChart(document.getElementById('chart'), s.days, b.days); });
+  more.addEventListener('toggle', () => { if (more.open) drawChart(document.getElementById('chart'), upcoming(r, s.days), upcoming(r, b.days)); });
 
   document.getElementById('share').addEventListener('click', async () => {
-    const text = `${r.name}: ${inch(sumDays(s.days, 0, 5))} next 5 days (summit)`;
+    const text = `${r.name}: ${inch(sumDays(upcoming(r, s.days), 0, 5))} next 5 days (summit)`;
     try { if (navigator.share) await navigator.share({ title: 'White Powder', text, url: location.href }); else await navigator.clipboard.writeText(`${text} ${location.href}`); } catch {}
   });
 

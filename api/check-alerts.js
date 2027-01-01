@@ -1,6 +1,6 @@
 // Called on a schedule (GitHub Actions). Checks summit forecasts and pushes powder alerts.
 import { byId } from '../lib/resorts.js';
-import { fetchForecast, processPoint } from '../lib/snow.js';
+import { fetchForecast, processPoint, upcomingDays, localHourKey } from '../lib/snow.js';
 import { redis, allSubs } from './_redis.js';
 import { push } from './_push.js';
 
@@ -23,8 +23,8 @@ export default async function handler(req, res) {
     const daysByKey = {};
     for (let i = 0; i < points.length; i += 20) {
       const chunk = points.slice(i, i + 20);
-      const locs = await fetchForecast(chunk, { pastDays: 0, forecastDays: 8, apiKey: process.env.OPEN_METEO_API_KEY });
-      chunk.forEach((p, j) => { daysByKey[p.k] = processPoint(locs[j], p.elevFt).days; });
+      const locs = await fetchForecast(chunk, { pastDays: 1, forecastDays: 8, apiKey: process.env.OPEN_METEO_API_KEY });
+      chunk.forEach((p, j) => { const now = localHourKey(locs[j].utc_offset_seconds || 0); daysByKey[p.k] = upcomingDays(processPoint(locs[j], p.elevFt).days, now.slice(0, 10), +now.slice(11, 13)); });
     }
 
     let sent = 0, removed = 0;

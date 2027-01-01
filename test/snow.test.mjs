@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { snowFraction, slr, hourlySnowIn, processPoint, forecastUrl, resortPoints, MODELS, reportedDaily, pastDays } from '../lib/snow.js';
+import { snowFraction, slr, hourlySnowIn, processPoint, forecastUrl, resortPoints, MODELS, reportedDaily, pastDays, upcomingDays } from '../lib/snow.js';
 import { precipType } from '../lib/detail.js';
 import { RESORTS } from '../lib/resorts.js';
 import { parseSnotelCsv, parseSnotelDailyCsv } from '../api/snotel.js';
@@ -164,4 +164,24 @@ test('modeled past days keep their rain share, so bars can be colored snow / mix
   assert.ok(p.every((d) => precipType(d.liquidIn, d.rainIn) === 'rain'));
   assert.equal(precipType(1, 0.5), 'mix');
   assert.equal(precipType(1, 0.1), 'snow');
+});
+
+test('ski days run 3 pm to 3 pm: evening snow counts for tomorrow, and none is lost at the 3 pm switch', () => {
+  const n = 96, time = Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 11, 30) + i * 3600e3).toISOString().slice(0, 16));
+  const run = (wet, hour) => {
+    const hourly = { time };
+    for (const { key } of MODELS) {
+      hourly[`temperature_2m_${key}`] = time.map(() => -5);
+      hourly[`precipitation_${key}`] = time.map((t) => (wet.includes(t) ? 1 : 0));
+    }
+    return processPoint({ utc_offset_seconds: 0, hourly }, 8000, Date.UTC(2026, 11, 31, hour)).days;
+  };
+  const wetDay = (t) => run([t], 12).filter((d) => d.snow > 0).map((d) => d.date);
+  assert.deepEqual(wetDay('2026-12-30T22:00'), ['2026-12-31'], 'last night is today');
+  assert.deepEqual(wetDay('2026-12-31T15:00'), ['2026-12-31'], 'the hour ending 3 pm is still today');
+  assert.deepEqual(wetDay('2026-12-31T16:00'), ['2027-01-01'], 'the hour after is tomorrow');
+  const days = run(['2026-12-31T20:00'], 16);
+  assert.equal(upcomingDays(days, '2026-12-31', 14)[0].date, '2026-12-31');
+  assert.equal(upcomingDays(days, '2026-12-31', 15)[0].date, '2027-01-01');
+  assert.ok(upcomingDays(days, '2026-12-31', 15)[0].snow > 0, "tonight's snow is in tomorrow's bar");
 });

@@ -1395,7 +1395,8 @@ function last24Box(r, s, compact) {
   </div>`;
 }
 
-const DIMS = { normal: { col: 34, barH: 104 }, compact: { col: 25, barH: 56 } }; // barH + the number on top must fit the .bars box (70px compact, 124px normal) so tall bars never reach the labels above
+// Bars fill the .bars box (70px compact, 124px normal). A bar at least inH tall carries its number inside; shorter ones wear it on top.
+const DIMS = { normal: { col: 34, barH: 120, inH: 24 }, compact: { col: 25, barH: 68, inH: 18 } };
 const RAIN_H = 6; // rain adds no snow, so a rainy day still gets a short blue bar to show up
 /** A day's bar color: '' snow (white), 'mixed' (white-to-blue fade) or 'rain' (blue). Measured past days are snow. */
 const dayKind = (d) => (d.liquidIn > 0.02 ? { mix: 'mixed', rain: 'rain' }[precipType(d.liquidIn, d.rainIn || 0)] || '' : '');
@@ -1405,8 +1406,9 @@ function stripCols(days, scaleMax, labels, hist, dims = DIMS.normal) {
     const h = Math.max(d.snow >= 0.1 ? Math.max(3, Math.round((d.snow / scaleMax) * dims.barH)) : 0, cls === 'rain' ? RAIN_H : 0);
     const weekend = [0, 6].includes(dayDate(d.date).getDay());
     const tip = `${dow(d.date)} ${dom(d.date)}: ${inch(d.snow)}${hist ? (d.src === 'rep' ? ' reported' : ' estimated') : ''}`;
-    const lbl = labels ? `<div class="vl">${d.snow < 0.5 ? '0' : snowNum(d.snow)}</div>` : '';
-    const bar = h ? `<div class="bar ${cls}" style="height:${h}px"></div>` : `<div class="bar zero ${cls}"></div>`;
+    const num = labels ? (d.snow < 0.5 ? '0' : snowNum(d.snow)) : '', inside = labels && h >= dims.inH;
+    const lbl = labels && !inside ? `<div class="vl">${num}</div>` : '';
+    const bar = h ? `<div class="bar ${cls}" style="height:${h}px">${inside ? `<span class="vin">${num}</span>` : ''}</div>` : `<div class="bar zero ${cls}"></div>`;
     return `<div class="col ${weekend ? 'wk' : ''}" title="${tip}"${hist ? '' : ` data-date="${d.date}"`}><div class="bars">${lbl}${bar}</div><div class="dl">${dow(d.date)[0]}</div><div class="dn">${dom(d.date)}</div></div>`;
   }).join('');
 }

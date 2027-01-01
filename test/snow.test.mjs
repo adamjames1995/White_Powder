@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { snowFraction, slr, hourlySnowIn, processPoint, forecastUrl, resortPoints, MODELS, reportedDaily, pastDays } from '../lib/snow.js';
+import { precipType } from '../lib/detail.js';
 import { RESORTS } from '../lib/resorts.js';
 import { parseSnotelCsv, parseSnotelDailyCsv } from '../api/snotel.js';
 
@@ -155,4 +156,12 @@ test('station counts cold snowfall hidden by settling, but not rain', () => {
   const csv = (t) => ['#x', 'h', `2026-12-01,40,10,12,${t}`, '2026-12-02,40,11,13,'].join('\n');
   assert.equal(parseSnotelDailyCsv(csv(25))[0].newIn, 10);
   assert.equal(parseSnotelDailyCsv(csv(38))[0].newIn, 0);
+});
+
+test('modeled past days keep their rain share, so bars can be colored snow / mix / rain', () => {
+  const rainy = hist.map((d) => ({ ...d, liquidIn: 1, rainIn: 0.9 }));
+  const p = pastDays({ history: rainy, today: '2026-12-31' });
+  assert.ok(p.every((d) => precipType(d.liquidIn, d.rainIn) === 'rain'));
+  assert.equal(precipType(1, 0.5), 'mix');
+  assert.equal(precipType(1, 0.1), 'snow');
 });

@@ -7,7 +7,7 @@ import { plan, feedFor, LEVELS as AI_LEVELS, SNOW } from '/lib/plan.js';
 import { setDriveUnits, stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
 import { CATALOG, logoUrl, openingFor, passOf, PASSES, slug, RESORTS as DEFAULT_RESORTS } from '/lib/resorts.js';
 import { pastDays, loadResorts, sumDays, MODELS, midFt } from '/lib/snow.js';
-import { fetchDetail, compass } from '/lib/detail.js';
+import { fetchDetail, compass, precipType } from '/lib/detail.js';
 import { foodQuery, fetchOverpass, buildFood } from '/lib/food.js';
 import { getMountains, saveMountains, getFavorites, saveFavorites, uniqueId, measureElevations, searchPlaces, nearestSnotel, hasSavedMountains } from '/lib/store.js';
 
@@ -582,10 +582,10 @@ function stormHtml(r) {
   const tl = stormTimeline(hours, r.id);
   if (!tl) return '<p class="small muted">Hourly detail loads with the next forecast refresh.</p>';
   const W = 330, Hh = 70, bw = W / hours.length, maxR = Math.max(.6, ...hours.map((h) => h[1] || 0));
-  const bars = hours.map((h, k) => { const v = h[1] || 0, rainy = (h[5] || 0) > .3 && (h[6] || 0) > .01, hgt = Math.max(v > 0 || rainy ? 2 : 0, (rainy && !v ? .15 : v / maxR) * (Hh - 14));
-    return hgt ? `<rect x="${(k * bw).toFixed(1)}" y="${(Hh - hgt).toFixed(1)}" width="${Math.max(1, bw - .6).toFixed(1)}" height="${hgt.toFixed(1)}" rx="1" fill="${rainy ? 'var(--mixed)' : 'var(--snow)'}"/>` : ''; }).join('');
+  const bars = hours.map((h, k) => { const v = h[1] || 0, type = (h[6] || 0) > .01 ? precipType(1, h[5] || 0) : 'snow', rainy = type !== 'snow', hgt = Math.max(v > 0 || rainy ? 2 : 0, (rainy && !v ? .15 : v / maxR) * (Hh - 14));
+    return hgt ? `<rect x="${(k * bw).toFixed(1)}" y="${(Hh - hgt).toFixed(1)}" width="${Math.max(1, bw - .6).toFixed(1)}" height="${hgt.toFixed(1)}" rx="1" class="${type}"/>` : ''; }).join('');
   const ticks = hours.map((h, k) => (+h[0].slice(11, 13) === 0 ? `<line x1="${k * bw}" x2="${k * bw}" y1="0" y2="${Hh}" stroke="rgba(127,127,127,.35)" stroke-dasharray="2 3"/><text x="${k * bw + 3}" y="10" font-size="9" fill="currentColor" opacity=".6">${dayName(h[0].slice(0, 10), r)}</text>` : '')).join('');
-  const svg = `<svg class="storm-svg" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">${ticks}${bars}</svg>`;
+  const svg = `<svg class="storm-svg" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none"><defs><linearGradient id="mixfill" x1="0" y1="1" x2="0" y2="0"><stop offset=".08" stop-color="#2563eb"/><stop offset=".52" stop-color="#8fc0ff"/><stop offset=".95" stop-color="#fff"/></linearGradient></defs>${ticks}${bars}</svg>`;
   if (tl.none) return `${svg}<p class="small muted" style="margin:6px 0 0">No snow in the next 72 hours.</p>`;
   const sl = Number.isFinite(tl.rainLine) ? `${tl.pass ? ' · ' : ''}${tl.rainLine < 500 ? 'snow down to sea level' : `snow level as low as ${(Math.round(tl.rainLine / 100) * 100).toLocaleString()}′`}` : '';
   return `${svg}<div class="storm-sum"><span><i>Starts</i><b>${whenTxt(tl.start, r)}</b></span><span><i>Heaviest</i><b>${whenTxt(tl.peak.t, r)}</b><small>${tl.peak.rate.toFixed(1)}″/hr</small></span><span><i>Ends</i><b>${whenTxt(tl.end, r)}</b></span><span><i>Total</i><b>${tl.total.toFixed(1)}″</b></span></div>
@@ -921,7 +921,7 @@ function renderHome() {
           </div>
           <div class="rc-side">${star}${tempOne(r)}${pow}</div>
         </div>
-        <div class="scroller compact" data-strip="${r.id}"></div>
+        <div class="scroller compact" data-strip="${r.id}" data-labels="1"></div>
       </a></div>`;
   }
   const empty = view === 'fav' && !favCount
@@ -1151,7 +1151,7 @@ function toggleFav(id) {
 }
 
 function legendKey() {
-  return `<div class="key"><span><i style="background:var(--snow)"></i>Snow</span><span><i style="background:var(--mixed)"></i>Rain/snow mix</span></div>`;
+  return `<div class="key"><span><i class="t-snow"></i>Snow</span><span><i class="t-mix"></i>Rain/snow mix</span><span><i class="t-rain"></i>Rain</span></div>`;
 }
 
 function badge(r, cls = '') {
@@ -1395,12 +1395,15 @@ function last24Box(r, s, compact) {
   </div>`;
 }
 
-const DIMS = { normal: { col: 34, barH: 64 }, compact: { col: 25, barH: 26 } }; // compact barH must stay ≤ the .bars box (28px) so tall bars never reach the labels above
+const DIMS = { normal: { col: 34, barH: 104 }, compact: { col: 25, barH: 66 } }; // barH + the number on top must fit the .bars box (80px compact, 124px normal) so tall bars never reach the labels above
+const RAIN_H = 6; // rain adds no snow, so a rainy day still gets a short blue bar to show up
+/** A day's bar color: '' snow (white), 'mixed' (white-to-blue fade) or 'rain' (blue). Measured past days are snow. */
+const dayKind = (d) => (d.liquidIn > 0.02 ? { mix: 'mixed', rain: 'rain' }[precipType(d.liquidIn, d.rainIn || 0)] || '' : '');
 function stripCols(days, scaleMax, labels, hist, dims = DIMS.normal) {
   return days.map((d) => {
-    const h = d.snow >= 0.1 ? Math.max(3, Math.round((d.snow / scaleMax) * dims.barH)) : 0;
+    const cls = dayKind(d);
+    const h = Math.max(d.snow >= 0.1 ? Math.max(3, Math.round((d.snow / scaleMax) * dims.barH)) : 0, cls === 'rain' ? RAIN_H : 0);
     const weekend = [0, 6].includes(dayDate(d.date).getDay());
-    const cls = d.mixed ? 'mixed' : '';
     const tip = `${dow(d.date)} ${dom(d.date)}: ${inch(d.snow)}${hist ? (d.src === 'rep' ? ' reported' : ' estimated') : ''}`;
     const lbl = labels ? `<div class="vl">${d.snow < 0.5 ? '0' : snowNum(d.snow)}</div>` : '';
     const bar = h ? `<div class="bar ${cls}" style="height:${h}px"></div>` : `<div class="bar zero ${cls}"></div>`;
@@ -2586,7 +2589,7 @@ function startOnboarding({ zipStep = !hasSavedMountains(), addMode = false } = {
 }
 
 const TUTORIAL = [
-  ['🏔️', 'Your mountains', 'Each card shows whether the resort is open (the green circle fills as more lifts open), its base depth, and snow for the next 10 days. White bars are snow, blue is a rain/snow mix.'],
+  ['🏔️', 'Your mountains', 'Each card shows whether the resort is open (the green circle fills as more lifts open), its base depth, and snow for the next 10 days. White bars are snow, blue is rain, and a white-to-blue fade is a mix of both.'],
   ['👉', 'Swipe the snow bars', 'Swipe a card\'s bars to see the past 15 days of snowfall or days 11–15 of the forecast. Every card moves together.'],
   ['⛰️', 'Summit, Mid or Base', 'The toggle at the top switches every forecast to that elevation — warm storms can be rain at the base and powder up top.'],
   ['📋', 'Tap a mountain for more', 'Detailed day/night and hourly forecasts, live webcams, the trail map, slopeside and in-town food, and the snow report.'],
@@ -2760,7 +2763,7 @@ const TOUR = [
   { route: () => '#/', sel: '.card.rc .psrow', title: 'Powder Score', text: 'A score out of 100 for the best of the next 3 days: fresh snow 40, snow quality 15, weather 15 (sun, and freezing to the base), coverage 10 (lifts open or base depth at your elevation), wind 10 and crowds 10. The icons show that day\'s weather and how busy it\'ll be: 👤 quiet · 👤👤 moderate · 👤👤👤 busy · 👤👤👤👤 chaos.', tryit: 'Tap the score for the breakdown and what it\'s like on the mountain right now.' },
   { route: () => '#/', sel: '.card.rc .sub', title: 'Weather right now', text: 'Elevation, state, base depth and the weather at the resort right now: Light, Snow, Heavy, Blizzard or Mix when it\'s snowing, otherwise Cloudy, Fog or Partly — and a bluebird 🐦 on clear, sunny ski days. The card itself shows it too: falling snow, drifting clouds, fog, or sun in the corner.' },
   { route: () => '#/', sel: '.card.rc .mstatus', title: 'Lifts & hours', text: 'Live from the resort\'s own lift feed, using the resort\'s local time: lifts open and today\'s hours, "Closed today" with the last time lifts ran, or how many were running at last report overnight.' },
-  { route: () => '#/', sel: '.card.rc .scroller', title: 'Snow, past and future', text: 'White bars are snow, blue is a rain/snow mix. Swipe to see the past 15 days or days 11–15 — every card moves together.', tryit: 'Try it — swipe the bars sideways.' },
+  { route: () => '#/', sel: '.card.rc .scroller', title: 'Snow, past and future', text: 'White bars are snow, blue is rain, and a white-to-blue fade is a mix of both. Swipe to see the past 15 days or days 11–15 — every card moves together.', tryit: 'Try it — swipe the bars sideways.' },
   { route: () => '#/', sel: '.swc', title: 'Hold to rearrange or remove', text: 'Press and hold a card to lift it. Drag it to a new spot, or drop it on the trash at the bottom to remove it from your favorites. Pull down anywhere to refresh.' },
   { route: () => '#/', sel: '.hol-banner', wait: 800, title: 'Holidays', text: 'On holidays (and your birthday) a banner unlocks limited-time props for your rider. Tap ✕ to hide it for the day.' },
   // Mountain page

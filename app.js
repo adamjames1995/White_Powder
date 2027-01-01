@@ -1395,8 +1395,8 @@ function last24Box(r, s, compact) {
   </div>`;
 }
 
-// Bars fill the .bars box (70px compact, 124px normal). A bar at least inH tall carries its number inside; shorter ones wear it on top.
-const DIMS = { normal: { col: 34, barH: 120, inH: 24 }, compact: { col: 25, barH: 68, inH: 18 } };
+// The tallest bar stops short of the .bars box (70px compact, 124px normal) to leave a small gap under the multi-day totals. A bar at least inH tall carries its number inside; shorter ones wear it on top.
+const DIMS = { normal: { col: 34, barH: 115, inH: 24 }, compact: { col: 25, barH: 63, inH: 18 } };
 const RAIN_H = 6; // rain adds no snow, so a rainy day still gets a short blue bar to show up
 /** A day's bar color: '' snow (white), 'mixed' (white-to-blue fade) or 'rain' (blue). Measured past days are snow. */
 const dayKind = (d) => (d.liquidIn > 0.02 ? { mix: 'mixed', rain: 'rain' }[precipType(d.liquidIn, d.rainIn || 0)] || '' : '');

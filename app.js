@@ -7,6 +7,7 @@ import { plan, feedFor, LEVELS as AI_LEVELS, SNOW } from '/lib/plan.js';
 import { setDriveUnits, stayAdvice, hotelLinks, GOALS, VEHICLE_DEFAULT, chainLevel, chainAdvice, passAdvice, pickLeave, powderPick, packList, sampleRoute, googleMapsUrl, appleMapsUrl, fmtDur } from '/lib/drive.js';
 import { CATALOG, logoUrl, openingFor, passOf, PASSES, slug, RESORTS as DEFAULT_RESORTS } from '/lib/resorts.js';
 import { pastDays, loadResorts, sumDays, upcomingDays, ROLL_HOUR, MODELS, midFt } from '/lib/snow.js';
+import { precipNow, skyKind, camStale, camAge } from '/lib/wxnow.js';
 import { fetchDetail, compass, precipType } from '/lib/detail.js';
 import { foodQuery, fetchOverpass, buildFood } from '/lib/food.js';
 import { getMountains, saveMountains, getFavorites, saveFavorites, uniqueId, measureElevations, searchPlaces, nearestSnotel, hasSavedMountains } from '/lib/store.js';
@@ -542,7 +543,7 @@ function openScoreSheet(r) {
     <h3 class="dsub2" style="text-align:left">On the mountain now</h3>
     <div class="ss-grid">
       ${row('Lifts', si?.text ? esc(si.text) : '')}
-      ${row('Weather', wx ? `${WX_ICON[wx.kind]} ${esc(wx.label)}` : 'Dry')}
+      ${row('Weather', wx ? `${WX_ICON[wx.kind]} ${esc(wx.label)}` : skyNow(s, r) === 'flurries' ? '🌨️ Flurries possible' : 'Dry')}
       ${row('Last 24 h', `${inch(rep ? rep.h24 : cur.modeled24In)} ${rep ? '(reported)' : '(est.)'}`)}
       ${row('Temps', LEVEL_ORDER.map((lv) => { const t = d?.[lv]?.current?.tempF; return Number.isFinite(t) ? `${lv[0].toUpperCase()} ${Math.round(t)}°` : ''; }).filter(Boolean).join(' · '))}
       ${row('Wind up top', Number.isFinite(sumCur.windMph) ? `${Math.round(sumCur.windMph)} mph${Number.isFinite(sumCur.gustMph) ? `, gusts ${Math.round(sumCur.gustMph)}` : ''}` : '')}
@@ -1067,25 +1068,8 @@ function tempTrio(r, { big = false } = {}) {
   return `<div class="ttrio${big ? ' big' : ''}" title="Temperature now">${LEVEL_ORDER.map((k, i) => `<span class="tt ${k === lvl ? 'on' : ''}"><i>${big ? LEVELS[k] : LEVELS[k][0]}</i><b class="${cls(t[i])}">${t[i] == null ? '–' : `${tRound(t[i])}°`}</b>${big ? `<small>${Number(ftOf[k] || 0).toLocaleString()}′</small>` : ''}</span>`).join('')}</div>`;
 }
 
-const LIVE_WX = { 71: ['light', 'Light snow', 7], 77: ['light', 'Snow grains', 7], 85: ['light', 'Snow showers', 7], 73: ['mod', 'Snowing', 16], 75: ['heavy', 'Heavy snow', 28], 86: ['heavy', 'Heavy snow showers', 28],
-  61: ['mix', 'Light rain', 12], 63: ['mix', 'Rain', 12], 65: ['mix', 'Heavy rain', 12], 66: ['mix', 'Freezing rain', 12], 67: ['mix', 'Freezing rain', 12], 80: ['mix', 'Rain showers', 12], 81: ['mix', 'Rain showers', 12], 82: ['mix', 'Rain showers', 12], 51: ['mix', 'Drizzle', 12], 53: ['mix', 'Drizzle', 12], 55: ['mix', 'Drizzle', 12], 56: ['mix', 'Freezing drizzle', 12], 57: ['mix', 'Freezing drizzle', 12] };
-/** What's falling right now. The live "current" weather code (refreshed every 20 min) wins over the forecast blend. */
-function weatherNow(s, r) {
-  const live = r ? skyCache.get(`${r.id}:${getLevel()}`) : null;
-  if (live && Number.isFinite(live.code)) {
-    const w = LIVE_WX[live.code]; if (!w) return null;
-    const gust = s?.current?.gustMph || 0;
-    return w[0] === 'heavy' && gust >= 35 ? { kind: 'blizzard', label: 'Blizzard', n: 40 } : { kind: w[0], label: w[1], n: w[2] };
-  }
-  const c = s.current || {};
-  const snow = c.snowNowIn || 0, liq = c.nowPrecip?.liquidIn || 0, rain = c.nowPrecip?.rainShare || 0;
-  if (liq >= 0.01 && rain > 0.25 && rain <= 0.85) return { kind: 'mix', label: 'Rain/snow', n: 12 };
-  if (snow < 0.02 || rain > 0.85) return null;
-  if (snow >= 0.3 && (c.gustMph || 0) >= 35) return { kind: 'blizzard', label: 'Blizzard', n: 40 };
-  if (snow >= 0.5) return { kind: 'heavy', label: 'Heavy snow', n: 28 };
-  if (snow >= 0.15) return { kind: 'mod', label: 'Snowing', n: 16 };
-  return { kind: 'light', label: 'Light snow', n: 7 };
-}
+/** What's falling right now (rules in lib/wxnow.js). */
+const weatherNow = (s, r) => precipNow(r ? skyCache.get(`${r.id}:${getLevel()}`) : null, s?.current);
 function precipFx(wx) {
   // spread however many flakes there are across the whole card width (light snow has only a few)
   const flakes = Array.from({ length: wx.n }, (_, k) => `<i style="left:${(((k + 0.5) / wx.n) * 100 + ((k * 37) % 7) - 3).toFixed(1)}%"></i>`).join('');
@@ -1132,20 +1116,14 @@ async function flushSky() {
   if (location.hash.length <= 2) rerenderHomeSoon(); else if (location.hash.startsWith('#/resort/')) { const r = byId(location.hash.split('/')[2]); const t = document.querySelector('.dtitle'); if (r && t && !t.querySelector('.sky,.flakes')) { const k = skyNow(state.data?.[r.id]?.[getLevel()], r); if (k) t.insertAdjacentHTML('afterbegin', skyFx(k)); } }
 }
 function skyNow(s, r) {
-  const live = r ? skyCache.get(`${r.id}:${getLevel()}`) : null;
-  const c = live ? { cloudPct: live.cloud, rh: live.rh, code: live.code } : s?.current;
-  if (!c || !Number.isFinite(c.cloudPct)) return null;
-  const h = resortHour(r), day = h >= 7 && h < 17;
-  if (c.code === 45 || c.code === 48) return 'fog';
-  if (Number.isFinite(c.rh) && c.rh >= 94 && c.cloudPct >= 90) return 'fog'; // inside the cloud deck = fog on the hill
-  if (c.cloudPct <= 25) return day ? 'clear' : null;
-  if (c.cloudPct <= 60) return day ? 'partly' : 'cloudy';
-  return 'cloudy';
+  const h = resortHour(r);
+  return skyKind(r ? skyCache.get(`${r.id}:${getLevel()}`) : null, s?.current, h >= 7 && h < 17);
 }
-const SKY_CHIP = { fog: ['🌫️', 'Fog'], cloudy: ['☁️', 'Cloudy'], partly: ['⛅', 'Partly sunny'] };
-const skyChip = (k) => (SKY_CHIP[k] ? ` · <span class="wxmini sky-${k}" title="${SKY_CHIP[k][1]} now">${SKY_CHIP[k][0]} ${SKY_CHIP[k][1] === 'Partly sunny' ? 'Partly' : SKY_CHIP[k][1]}</span>` : '');
+const SKY_CHIP = { flurries: ['🌨️', 'Flurries possible'], fog: ['🌫️', 'Fog'], cloudy: ['☁️', 'Cloudy'], partly: ['⛅', 'Partly sunny'] };
+const skyChip = (k) => (SKY_CHIP[k] ? ` · <span class="wxmini sky-${k}" title="${SKY_CHIP[k][1]} now">${SKY_CHIP[k][0]} ${{ partly: 'Partly', flurries: 'Flurries?' }[k] || SKY_CHIP[k][1]}</span>` : '');
 function skyFx(kind) {
   if (!kind) return '';
+  if (kind === 'flurries') kind = 'cloudy'; // maybe-snow gets clouds, not falling flakes
   const sun = kind === 'clear' || kind === 'partly' ? '<span class="sky-sun"></span>' : '';
   const clouds = kind === 'partly' ? '<i class="cl c1"></i><i class="cl c2"></i>' : kind === 'cloudy' ? '<i class="cl c1"></i><i class="cl c2"></i><i class="cl c3"></i><i class="cl c4"></i>' : '';
   const fog = kind === 'fog' ? '<b class="fogb f1"></b><b class="fogb f2"></b><b class="fogb f3"></b>' : '';
@@ -1674,26 +1652,26 @@ async function loadCams(r) {
   let cams = camsCache.get(r.id);
   if (!cams || Date.now() - cams.at > 8 * 60 * 1000) { // Windy free-tier image tokens expire after 10 min
     const own = (r.cams || []).map((c) => c.preview || c.embed || c.link);
-    try { const j = await getJSON(`/api/webcams?lat=${r.lat}&lon=${r.lon}${own.length ? `&own=${encodeURIComponent(own.join('|'))}` : ''}`); cams = { at: Date.now(), list: j.webcams || [], ownOk: j.ownOk || [] }; }
+    try { const j = await getJSON(`/api/webcams?lat=${r.lat}&lon=${r.lon}${own.length ? `&own=${encodeURIComponent(own.join('|'))}` : ''}`); cams = { at: Date.now(), list: j.webcams || [], ownOk: j.ownOk || [], ownAge: j.ownAge || [] }; }
     catch { cams = { at: Date.now(), list: [], error: true }; }
     camsCache.set(r.id, cams);
   }
   if (!el() || location.hash !== `#/resort/${r.id}`) return;
   // Resort's own cams first, then nearby cams from Windy (all with preview images where available).
   const all = [
-    ...(r.cams || []).filter((c, i) => cams.ownOk?.[i] !== false).map((c) => ({ name: c.name, embed: c.embed || null, link: c.link || null, preview: c.preview || null, live: true, src: 'resort' })),
-    ...cams.list.map((c) => ({ name: c.title, embed: c.embed || null, link: c.link, preview: c.image, live: !!c.live, src: c.src || 'Windy', road: !!c.road, km: c.km })),
+    ...(r.cams || []).map((c, i) => ({ name: c.name, embed: c.embed || null, link: c.link || null, preview: c.preview || null, live: !!c.embed, src: 'resort', ok: cams.ownOk?.[i] !== false, ...(cams.ownAge?.[i] || {}) })).filter((c) => c.ok),
+    ...cams.list.map((c) => ({ name: c.title, embed: c.embed || null, link: c.link, preview: c.image, live: !!c.live, src: c.src || 'Windy', road: !!c.road, km: c.km, updated: c.updated ?? null })),
   ];
   const tile = (c, i) => `<button class="cam embed" data-i="${i}">
-      <div class="ph live">${c.preview ? `<img src="${esc(c.preview)}${c.preview.includes('?') ? '&' : '?'}t=${Math.floor(Date.now() / 300000)}" alt="" loading="lazy" onerror="this.closest('.cam')?.remove()" />` : ''}<span class="play">${c.embed ? '▶' : c.preview ? '⤢' : '↗'}</span>${c.road ? `<span class="lv tl">ROAD CAM${c.km != null ? ` · ${Math.round(c.km)} km` : ''}</span>` : c.live ? '<span class="lv">LIVE</span>' : '<span class="lv tl">TIME-LAPSE</span>'}</div>
+      <div class="ph live">${c.preview ? `<img src="${esc(c.preview)}${c.preview.includes('?') ? '&' : '?'}t=${Math.floor(Date.now() / 300000)}" alt="" loading="lazy" onerror="this.closest('.cam')?.remove()" />` : ''}<span class="play">${c.embed ? '▶' : c.preview ? '⤢' : '↗'}</span>${c.road ? `<span class="lv tl">ROAD CAM${c.km != null ? ` · ${Math.round(c.km)} km` : ''}</span>` : c.live && !camStale(c) ? '<span class="lv">LIVE</span>' : `<span class="lv tl">${c.embed && !c.live ? 'TIME-LAPSE' : 'SNAPSHOT'}</span>`}${camStale(c) ? `<span class="camold">${camAge(c)}</span>` : ''}</div>
       <span>${esc(c.name)}</span>
     </button>`;
   const official = `<a class="cam official" href="${esc(camsLink(r))}" target="_blank" rel="noopener"><div class="ph">📷</div><span>${r.camsUrl ? `All ${esc(r.name)} cams` : `Search ${esc(r.name)} webcams`} ↗</span></a>`;
   // the mountain's own cams first (live player, else its snapshot), then nearby cams
-  let first = all.findIndex((c) => c.src === 'resort' && c.embed);
-  if (first < 0) first = all.findIndex((c) => c.src === 'resort' && c.preview);
-  if (first < 0) first = all.findIndex((c) => c.embed);
-  if (first < 0) first = all.findIndex((c) => c.preview);
+  // but a picture that stopped updating never leads if another cam works
+  const ok = (c) => !camStale(c);
+  const first = [(c) => c.src === 'resort' && c.embed && ok(c), (c) => c.src === 'resort' && c.preview && ok(c), (c) => c.embed && ok(c), (c) => c.preview && ok(c), (c) => c.embed || c.preview]
+    .reduce((got, f) => (got >= 0 ? got : all.findIndex(f)), -1);
   const auto = camAutoplay() && first >= 0;
   const snap = (u) => `${u}${u.includes('?') ? '&' : '?'}t=${Date.now()}`;
   // Live players sit on top of the cam's snapshot, so there's always a picture; if a player hasn't loaded in 8 s
@@ -1706,8 +1684,10 @@ async function loadCams(r) {
   const show = (i) => {
     const c = all[i], frame = document.getElementById('cam-frame'); if (!c || !frame) return;
     cur = i; frame.innerHTML = feature(c);
+    const still = frame.querySelector('img.cam-snap');
+    if (still) still.onerror = () => { still.onerror = null; if (still.isConnected) frame.insertAdjacentHTML('beforeend', '<div class="cam-stall">This cam is offline right now.</div>'); };
     const cap = document.getElementById('cam-cap');
-    if (cap) cap.innerHTML = `${esc(c.name)}${c.road ? ' · road cam' : ''} · <a href="${esc(c.link || c.embed || c.preview)}" target="_blank" rel="noopener">open ↗</a>${playable.length > 1 ? ' · <button class="linkbtn" id="cam-next">next cam ›</button>' : ''}`;
+    if (cap) cap.innerHTML = `${esc(c.name)}${c.road ? ' · road cam' : ''}${camStale(c) ? ` · <b class="camold-t">not updating, ${camAge(c)}</b>` : ''} · <a href="${esc(c.link || c.embed || c.preview)}" target="_blank" rel="noopener">open ↗</a>${playable.length > 1 ? ' · <button class="linkbtn" id="cam-next">next cam ›</button>' : ''}`;
     document.getElementById('cam-next')?.addEventListener('click', () => show(playable[(playable.indexOf(cur) + 1) % playable.length]));
     const ifr = frame.querySelector('iframe');
     if (ifr) setTimeout(() => {
@@ -1736,7 +1716,7 @@ async function loadCams(r) {
     if (!c.embed && c.preview) { // snapshot cams (highway / Windy without a player): enlarge in the app
       const m = modal(`<div class="cam-h"><b>${esc(c.name)}</b><button class="circ sm" id="sc-x" aria-label="Close">✕</button></div>
         <img class="ft-cam-big" src="${esc(c.preview)}${c.preview.includes('?') ? '&' : '?'}t=${Date.now()}" alt=""/>
-        <p class="small muted">${esc(c.src || '')}${c.km != null ? ` · ${Math.round(c.km)} km from ${esc(r.name)}` : ''} · snapshot refreshes every few minutes${c.link && c.link !== c.preview ? ` · <a href="${esc(c.link)}" target="_blank" rel="noopener">open ↗</a>` : ''}</p>`);
+        <p class="small muted">${esc(c.src || '')}${c.km != null ? ` · ${Math.round(c.km)} km from ${esc(r.name)}` : ''} · ${camStale(c) ? `not updating, ${camAge(c)}` : 'snapshot refreshes every few minutes'}${c.link && c.link !== c.preview ? ` · <a href="${esc(c.link)}" target="_blank" rel="noopener">open ↗</a>` : ''}</p>`);
       m.querySelector('#sc-x').onclick = () => m.remove(); m.addEventListener('click', (e) => { if (e.target === m) m.remove(); });
       return;
     }
@@ -2782,7 +2762,7 @@ const TOUR = [
   { route: () => `#/resort/${tourResort()}`, sel: '.wh-day', title: 'Wind holds', text: 'Which upper lifts are likely or possibly on wind hold today and the next two days, from summit gusts and each lift\'s typical wind limit.' },
   { route: () => `#/resort/${tourResort()}`, sel: '#sec-acc', wait: 3000, title: 'Forecast accuracy', text: 'How the forecast did here over the last 3 weeks against the nearby snow station: storm days caught, false alarms and how far off the totals were.' },
   { route: () => `#/resort/${tourResort()}`, sel: '#status-d', title: 'Lifts & lines', text: 'See every lift\'s status — and live wait times at resorts that publish them — from "Lift lines".' },
-  { route: () => `#/resort/${tourResort()}`, sel: '#sec-cams', title: 'Live webcams', text: 'Resort cams plus nearby highway cams, playing right here. Broken cams are hidden automatically; tap "next cam" to flip through.' },
+  { route: () => `#/resort/${tourResort()}`, sel: '#sec-cams', title: 'Live webcams', text: 'Resort cams plus nearby highway cams, playing right here. Broken cams are hidden automatically and old pictures show their age; tap "next cam" to flip through.' },
   { route: () => `#/resort/${tourResort()}`, sel: '#sec-map', title: 'Trail map & food', text: 'The official trail map, an interactive ski map with every run named, then slopeside and in-town food.' },
   // First Tracks
   { route: () => '#/drive', sel: '.ft-controls', title: 'First Tracks: plan the drive', text: 'Pick the mountain, the day and first-chair time. It starts from where you are right now (or a saved spot), and your vehicle (AWD, snow tires, chains) tailors the chain advice.' },

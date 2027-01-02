@@ -581,6 +581,8 @@ button.cam { border: 0; padding: 0; text-align: left; font: inherit; cursor: poi
 .cam .ph.live .play { position: relative; z-index: 1; background: rgba(255,255,255,.88); }
 .cam .ph.live .lv { z-index: 1; }
 .cam .ph.live .lv.tl { background: rgba(0,0,0,.6); }
+.cam .ph.live .camold { position: absolute; z-index: 1; bottom: 6px; left: 6px; font-size: 10px; font-weight: 700; color: #1b1300; background: #fcd77a; border-radius: 4px; padding: 1px 5px; }
+.cam-cap .camold-t { color: #fcd77a; } html[data-theme="light"] .cam-cap .camold-t { color: #a16207; }
 .cam-feature { margin-bottom: 10px; }
 .cam-cap { margin-top: 6px; }
 
@@ -1493,8 +1495,8 @@ html[data-theme="light"] .sky .cl { --cl: rgba(120,135,155,.12); } html[data-the
 .sky .cl { width: 110px; height: 28px; } .sky .cl::before { width: 48px; height: 44px; left: 18px; top: -22px; } .sky .cl::after { width: 40px; height: 34px; left: 56px; top: -14px; }
 .sky.fog { background: linear-gradient(180deg, rgba(200,210,222,.22), rgba(200,210,222,.12)); }
 .sky .fogb { background: rgba(225,232,242,.30); height: 54px; filter: blur(12px); }
-.wxmini.sky-fog, .wxmini.sky-cloudy { color: #c7d0dc; font-weight: 600; } .wxmini.sky-partly { color: #fcd77a; font-weight: 600; }
-html[data-theme="light"] .wxmini.sky-fog, html[data-theme="light"] .wxmini.sky-cloudy { color: #556070; } html[data-theme="light"] .wxmini.sky-partly { color: #a16207; }
+.wxmini.sky-fog, .wxmini.sky-flurries, .wxmini.sky-cloudy { color: #c7d0dc; font-weight: 600; } .wxmini.sky-partly { color: #fcd77a; font-weight: 600; }
+html[data-theme="light"] .wxmini.sky-fog, html[data-theme="light"] .wxmini.sky-flurries, html[data-theme="light"] .wxmini.sky-cloudy { color: #556070; } html[data-theme="light"] .wxmini.sky-partly { color: #a16207; }
 .sky.fog { background: linear-gradient(180deg, rgba(200,210,222,.15), rgba(200,210,222,.07)); }
 .sky .fogb { background: rgba(225,232,242,.22); }
 .sky.cloudy .cl, .sky.partly .cl { --cl: rgba(215,224,236,.22); } /* clouds move ~15 px/s: slower than that reads as a still picture */

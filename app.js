@@ -1069,7 +1069,7 @@ function tempTrio(r, { big = false } = {}) {
 }
 
 /** What's falling right now (rules in lib/wxnow.js). */
-const weatherNow = (s, r) => precipNow(r ? skyCache.get(`${r.id}:${getLevel()}`) : null, s?.current);
+const weatherNow = (s, r) => precipNow(r ? skyCache.get(`${r.id}:${getLevel()}`) : null, s?.current, Date.now(), r ? statusCache.get(r.id)?.data?.report?.now?.[getLevel()] : null);
 function precipFx(wx) {
   // spread however many flakes there are across the whole card width (light snow has only a few)
   const flakes = Array.from({ length: wx.n }, (_, k) => `<i style="left:${(((k + 0.5) / wx.n) * 100 + ((k * 37) % 7) - 3).toFixed(1)}%"></i>`).join('');
@@ -1111,7 +1111,8 @@ async function flushSky() {
   let deps = null; const dq = q.replace(/&current=[^&]*/, '') + DEPTH_Q;
   try { const j = await getJSON(`https://api.open-meteo.com/v1/forecast?${dq}`); deps = Array.isArray(j) ? j : [j]; }
   catch { try { const j = await getJSON(`/api/forecast?${dq}`); deps = Array.isArray(j) ? j : [j]; } catch {} }
-  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) c.snow_depth = null; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, depthIn: deps ? medianDepthIn(deps[i]) : null, off: arr[i].utc_offset_seconds, d2: 1, at: Date.now() }); });
+  // obsAt: when the reading is for (the relay may serve an older one than `at`)
+  items.forEach(([k], i) => { const c = arr[i]?.current; if (c) c.snow_depth = null; if (c) skyCache.set(k, { cloud: c.cloud_cover, rh: c.relative_humidity_2m, code: c.weather_code, depthIn: deps ? medianDepthIn(deps[i]) : null, off: arr[i].utc_offset_seconds, d2: 1, at: Date.now(), obsAt: Date.parse(`${c.time}Z`) - (arr[i].utc_offset_seconds || 0) * 1000 || Date.now() }); });
   try { localStorage.setItem('wp:sky:v1', JSON.stringify(Object.fromEntries(skyCache))); } catch {}
   if (location.hash.length <= 2) rerenderHomeSoon(); else if (location.hash.startsWith('#/resort/')) { const r = byId(location.hash.split('/')[2]); const t = document.querySelector('.dtitle'); if (r && t && !t.querySelector('.sky,.flakes')) { const k = skyNow(state.data?.[r.id]?.[getLevel()], r); if (k) t.insertAdjacentHTML('afterbegin', skyFx(k)); } }
 }
@@ -1204,6 +1205,7 @@ async function loadStatus(r) {
   let data;
   try { data = await getJSON(`/api/status?${q}`); } catch { data = { error: true }; }
   statusCache.set(r.id, { at: Date.now(), data });
+  if (data?.report?.now && location.hash.length <= 2) rerenderHomeSoon(); // the station reading can change the weather chip
   return data;
 }
 

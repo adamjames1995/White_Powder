@@ -107,8 +107,18 @@ export function fromMtnReport(j) {
   const snow = spot && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at)
     ? { date: at.slice(0, 10), time: at.slice(0, 16), h24: n(spot.Last24HoursIn), h48: n(spot.Last48HoursIn), h72: n(spot.Last72HoursIn), d7: n(spot.Last7DaysIn) } : null;
   const rep = { base: n(sr.BaseArea?.BaseIn), mid: n(sr.MidMountainArea?.BaseIn), summit: n(sr.SummitArea?.BaseIn),
-    snow, updated: at || null, operating: j.OperatingStatus || null };
-  return snow || rep.base != null || rep.mid != null || rep.summit != null ? rep : null;
+    snow, updated: at || null, operating: j.OperatingStatus || null, now: stationsNow(j.CurrentConditions) };
+  return rep.now || snow || rep.base != null || rep.mid != null || rep.summit != null ? rep : null;
+}
+/** The resort's own weather stations right now: { base, mid, summit } of { rh, tempF, sky, at }, or null. */
+export function stationsNow(cc) {
+  const one = (a) => {
+    const rh = parseFloat(a?.Humidity), tempF = parseFloat(a?.TemperatureF), at = Date.parse(String(a?.FeedSavedTime || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+    if (!Number.isFinite(at) || !Number.isFinite(rh) || !Number.isFinite(tempF)) return null;
+    return { rh, tempF, sky: /unknown|^--$/i.test(a.Skies || '--') ? null : String(a.Skies), at };
+  };
+  const out = { base: one(cc?.Base), mid: one(cc?.MidMountain), summit: one(cc?.Summit) };
+  return out.base || out.mid || out.summit ? out : null;
 }
 /** Save each day's reported 24 h total, so past bars show exactly what the resort reported. Returns { date: inches }. */
 export async function snowLog(id, snow, db = redis) {
